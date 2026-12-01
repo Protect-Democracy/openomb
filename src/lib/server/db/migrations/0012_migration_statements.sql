@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "tafs_agency_bureau_account_id_index" ON "tafs" USING btree ("budget_agency_title_id","budget_bureau_title_id","account_title_id");

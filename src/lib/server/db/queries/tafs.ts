@@ -7,7 +7,7 @@ import { eq, and, countDistinct, max, count, avg } from 'drizzle-orm';
 import { db } from '$db/connection';
 import { files } from '$schema/files';
 import { tafs } from '$schema/tafs';
-import { bureauDetails } from './agencies';
+import { mBureauDetails } from './agencies';
 import { memoizeDataAsync } from '$server/cache';
 
 /**
@@ -119,8 +119,9 @@ export const accountDetails = async function (
     return null;
   }
 
-  // Get bureau details
-  const bureau = await bureauDetails(budgetAgencyTitleId, budgetBureauTitleId);
+  // Get bureau details. Memoized so account pages don't re-run the bureau and agency union
+  // queries. TODO: This means accountDetails() can return a cached nested bureau.
+  const bureau = await mBureauDetails(budgetAgencyTitleId, budgetBureauTitleId);
   if (!bureau) {
     throw new Error(
       `Unable to find Bureau "${budgetBureauTitleId}" when looking up Account "${accountTitleId}"`
@@ -175,3 +176,5 @@ export const tafsByAccount = async function (
 export const mAccounts = memoizeDataAsync(accounts);
 export const mTafsStats = memoizeDataAsync(tafsStats);
 export const mAccountDetails = memoizeDataAsync(accountDetails);
+export const mAccountsByBureau = memoizeDataAsync(accountsByBureau);
+export const mTafsByAccount = memoizeDataAsync(tafsByAccount);
