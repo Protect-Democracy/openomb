@@ -194,6 +194,9 @@ resource "aws_wafv2_web_acl" "cloudfront" {
         managed_rule_group_configs {
           aws_managed_rules_bot_control_rule_set {
             inspection_level = "COMMON"
+            # Only applies to the TARGETED level. Set explicitly to match the current AWS
+            # state; leaving it unset makes every plan show the WAF rules as changed.
+            enable_machine_learning = false
           }
         }
 
