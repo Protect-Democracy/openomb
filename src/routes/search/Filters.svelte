@@ -115,7 +115,8 @@
 
   <div class="filters">
     {#each Object.entries(parsedSearchParams) as [key, param] (key)}
-      {@const params = Array.isArray(param) ? param : [param]}
+      <!-- Dedupe so repeated URL params (e.g. ?year=2025&year=2025) don't create duplicate keys -->
+      {@const params = Array.isArray(param) ? [...new Set<string | number>(param)] : [param]}
       {#each params as value (value)}
         {@const formattedValue = Array.isArray(param) ? [value] : value}
         {#if value && getFilterLabel(key, formattedValue)}
