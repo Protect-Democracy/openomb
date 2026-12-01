@@ -21,12 +21,13 @@ resource "aws_cloudfront_distribution" "cf_dist" {
   }
 
   default_cache_behavior {
-    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods         = ["GET", "HEAD", "OPTIONS"]
-    target_origin_id       = aws_alb.apportionments_app.dns_name
-    viewer_protocol_policy = "redirect-to-https"
-    cache_policy_id        = aws_cloudfront_cache_policy.apportionments.id
-    compress               = true
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD", "OPTIONS"]
+    target_origin_id         = aws_alb.apportionments_app.dns_name
+    viewer_protocol_policy   = "redirect-to-https"
+    cache_policy_id          = aws_cloudfront_cache_policy.apportionments.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.apportionments.id
+    compress                 = true
   }
 
   logging_config {
@@ -75,5 +76,27 @@ resource "aws_cloudfront_cache_policy" "apportionments" {
     query_strings_config {
       query_string_behavior = "all"
     }
+  }
+}
+
+# Forwards extra viewer headers to the app without adding them to the cache key.
+# Anything in the cache policy above is forwarded already.
+resource "aws_cloudfront_origin_request_policy" "apportionments" {
+  name    = "apportionments-origin-request-policy"
+  comment = "Forward viewer User-Agent to the origin"
+
+  headers_config {
+    header_behavior = "whitelist"
+    headers {
+      # Without this, CloudFront sends "Amazon CloudFront" as the User-Agent, so
+      # the app and Sentry can't tell crawlers from people.
+      items = ["User-Agent"]
+    }
+  }
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  query_strings_config {
+    query_string_behavior = "none"
   }
 }
