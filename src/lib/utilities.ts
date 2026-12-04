@@ -34,21 +34,16 @@ export const secondsToZonedTime = function (
     return minimumSeconds;
   }
 
-  const zonedDateToCompare = parsedDateToCompare.setZone(timezone).toJSDate();
-  const currentHour = zonedDateToCompare.getHours();
-  const currentMinute = zonedDateToCompare.getMinutes();
-
-  // Convert to seconds
-  const currentSeconds = currentHour * 60 * 60 + currentMinute * 60;
-  const targetSeconds = hour * 60 * 60 + minute * 60;
-
-  let diffSeconds;
-  if (currentSeconds > targetSeconds) {
-    diffSeconds = 24 * 60 * 60 - currentSeconds + targetSeconds;
-  } else {
-    diffSeconds = targetSeconds - currentSeconds;
+  // Work in the target timezone with Luxon. (Converting back to a JS Date and using
+  // getHours() would read the time in the server's timezone, i.e. UTC in production.)
+  // Luxon also handles daylight saving changes when moving to the next day.
+  const zonedNow = parsedDateToCompare.setZone(timezone);
+  let target = zonedNow.set({ hour, minute, second: 0, millisecond: 0 });
+  if (target < zonedNow) {
+    target = target.plus({ days: 1 });
   }
 
+  const diffSeconds = Math.floor(target.diff(zonedNow, 'seconds').seconds);
   return Math.max(diffSeconds, minimumSeconds);
 };
 
