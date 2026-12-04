@@ -15,6 +15,17 @@ test('search page has basic expected items', async ({ page }) => {
   await expect(page.locator('button').getByText('Search')).toBeVisible();
 });
 
+test('repeated search params do not break the filter list', async ({ page }) => {
+  // A repeated value previously caused a Svelte each_key_duplicate error on the client
+  // (see PD-APPORTIONMENTS-BROWSER-HT).
+  const pageErrors: Error[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error));
+
+  await page.goto('/search?year=2022&year=2022');
+  await expect(page.locator('.filters button')).toHaveCount(1);
+  expect(pageErrors).toEqual([]);
+});
+
 test('linked to search pages have some items', async ({ page }) => {
   // Since we are going to a number of pages here
   test.slow();
