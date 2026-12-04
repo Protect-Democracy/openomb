@@ -10,6 +10,7 @@ import { db } from '$db/connection';
 import { files } from '$schema/files';
 import { tafs } from '$schema/tafs';
 import { apportionmentTypeStandard, apportionmentTypeSpendPlan } from '$config/files';
+import { clearAll } from '$server/cache';
 import { agencies, bureaus, agencyDetails, bureauDetails, mAgencyDetails } from './agencies';
 
 describe('agencies() / bureaus() fileTypes filtering', () => {
@@ -176,8 +177,8 @@ describe('agencyDetails() / bureauDetails() filter the union branches directly',
     const result = await bureauDetails('agency-details-agency', 'agency-details-bureau');
     expect(result?.budgetBureauTitleId).toBe('agency-details-bureau');
 
-    // bureauDetails() also calls agencyDetails() internally (for the nested
-    // `agency` field), which produces its own union statement scoped only to
+    // bureauDetails() also calls mAgencyDetails() internally (for the nested
+    // `agency` field), which may produce its own union statement scoped only to
     // the agency ID — filter those out so we only assert on the bureauFiles
     // union statements, which must additionally filter by bureau ID.
     const unionStatements = executedSql().filter(
@@ -190,7 +191,25 @@ describe('agencyDetails() / bureauDetails() filter the union branches directly',
     }
   });
 
+  test('bureauDetails() reuses the cached agency lookup', async () => {
+    clearAll();
+    await mAgencyDetails('agency-details-agency');
+    const { executedSql } = spyOnExecutedSql();
+
+    const result = await bureauDetails('agency-details-agency', 'agency-details-bureau');
+    expect(result?.agency?.budgetAgencyTitleId).toBe('agency-details-agency');
+
+    // Only the bureau-scoped union should run; the agency comes from the cache
+    // (see PD-APPORTIONMENTS-BROWSER-JA).
+    const agencyOnlyUnions = executedSql().filter(
+      (sql) => sql.includes('union') && !sql.includes('budget_bureau_title_id" =')
+    );
+    expect(agencyOnlyUnions).toHaveLength(0);
+  });
+
   test('mAgencyDetails() caches repeated calls with the same agency ID', async () => {
+    // bureauDetails() uses mAgencyDetails(), so earlier tests may have already cached this agency.
+    clearAll();
     const { querySpy } = spyOnExecutedSql();
 
     await mAgencyDetails('agency-details-agency');

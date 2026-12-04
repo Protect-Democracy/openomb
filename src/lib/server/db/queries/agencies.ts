@@ -483,8 +483,9 @@ export const bureauDetails = async function (
     return null;
   }
 
-  // Get agency details
-  const agency = await agencyDetails(budgetAgencyTitleId);
+  // Get agency details. Memoized so bureau and account pages don't re-run the agency union
+  // query. TODO: This means bureauDetails() can return a cached nested agency.
+  const agency = await mAgencyDetails(budgetAgencyTitleId);
   if (!agency) {
     throw new Error(
       `Unable to find Agency "${budgetAgencyTitleId}" when looking up Bureau "${budgetBureauTitleId}"`

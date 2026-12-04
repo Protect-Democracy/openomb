@@ -3,7 +3,7 @@
  */
 
 // Dependencies
-import { expect, test, describe } from 'vitest';
+import { expect, test, describe, vi } from 'vitest';
 import { cache, memoizeAsync } from './cache';
 
 cache.ttlResolution = 100;
@@ -120,5 +120,58 @@ describe('memoizeAsync()', () => {
     await awaitSleep(200);
     expect(await m()).toBe(3);
     expect(await m()).toBe(3);
+  });
+
+  test('memoizeAsync() evaluates a ttl function each time a value is cached', async () => {
+    // A TTL like "until the next data refresh" must be calculated when a value is
+    // cached, not once when the function is memoized.
+    const ttl = vi.fn(() => 5000);
+    const testFnTtlFunction = async (n: number) => n;
+    const m = memoizeAsync(testFnTtlFunction, { ttl });
+
+    expect(ttl).not.toHaveBeenCalled();
+    await m(1);
+    await m(2);
+    // Cache hit, so no new TTL calculation
+    await m(1);
+    expect(ttl).toHaveBeenCalledTimes(2);
+    expect(cache.getRemainingTTL(`testFnTtlFunction-${JSON.stringify([1])}`)).toBeGreaterThan(0);
+  });
+
+  test('memoizeAsync() does not mutate the options object', async () => {
+    const options = {};
+    const testFnOptions = async () => 1;
+    await memoizeAsync(testFnOptions, options)();
+    expect(options).toEqual({});
+  });
+
+  test('memoizeAsync() shares one call between concurrent cache misses', async () => {
+    let calls = 0;
+    const testFnConcurrent = async () => {
+      calls = calls + 1;
+      await awaitSleep(20);
+      return calls;
+    };
+    const m = memoizeAsync(testFnConcurrent);
+
+    const results = await Promise.all([m(), m(), m()]);
+    expect(results).toEqual([1, 1, 1]);
+    expect(calls).toBe(1);
+  });
+
+  test('memoizeAsync() retries after a failed call instead of caching the failure', async () => {
+    let calls = 0;
+    const testFnFailOnce = async () => {
+      calls = calls + 1;
+      if (calls === 1) {
+        throw new Error('first call fails');
+      }
+      return calls;
+    };
+    const m = memoizeAsync(testFnFailOnce);
+
+    await expect(m()).rejects.toThrow('first call fails');
+    expect(await m()).toBe(2);
+    expect(await m()).toBe(2);
   });
 });

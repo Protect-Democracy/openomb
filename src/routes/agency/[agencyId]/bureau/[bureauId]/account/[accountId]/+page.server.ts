@@ -1,4 +1,4 @@
-import { mAccountDetails, tafsByAccount } from '$queries/tafs';
+import { mAccountDetails, mTafsByAccount } from '$queries/tafs';
 import { getSessionUser } from '$server/auth-user';
 import { userSubscription } from '$queries/subscriptions';
 import { error } from '@sveltejs/kit';
@@ -21,7 +21,7 @@ export async function load({ params, locals }) {
 
   return {
     account,
-    tafsByAccount: await tafsByAccount(params.agencyId, params.bureauId, params.accountId),
+    tafsByAccount: await mTafsByAccount(params.agencyId, params.bureauId, params.accountId),
 
     user,
     existingSubscription,

@@ -22,6 +22,8 @@ There are some functions available in `server/cache.ts` that are for in-memory c
 - `memoizeDataAsync`: Similar to above, but sets a TTL that aligns with the data cycle.
   - TODO: This may make more sense to move to a scheme where we look at the `collections` table in the database to see if there is anything newer.
 
+Concurrent calls with the same arguments share one in-flight call, so a burst of requests on a cache miss only runs the query once.
+
 These can be used similar to the following:
 
 ```js

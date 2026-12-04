@@ -15,7 +15,9 @@ import { secondsToCacheInvalidation } from '$lib/utilities';
 const debugLogger = debug('apportionments:cache');
 
 type SetCacheOptions = {
-  ttl?: number;
+  // A function is evaluated each time a value is cached, for TTLs that depend on the current
+  // time (e.g. "until the next daily data refresh").
+  ttl?: number | (() => number);
 };
 
 // Env
@@ -74,8 +76,9 @@ export function cacheSet<T extends NonNullable<unknown>>(
   value: T,
   options: SetCacheOptions = {}
 ) {
-  options.ttl = options.ttl || defaultTtl();
-  return cache.set(key, value, options);
+  // Don't mutate options; memoized functions share one options object across calls.
+  const ttl = typeof options.ttl === 'function' ? options.ttl() : options.ttl;
+  return cache.set(key, value, { ...options, ttl: ttl || defaultTtl() });
 }
 
 /**
@@ -98,10 +101,18 @@ export function cacheId(identifiers: unknown) {
   }
 }
 
+// Calls that missed the cache and are still running, keyed by cache id.
+const inFlight = new Map<string, Promise<unknown>>();
+
 /**
  * Memoize an async function
  *
- * Make sure any function that is memoized
+ * The cache key is the function name plus its arguments, so memoized functions need
+ * unique names and JSON-serializable arguments.
+ *
+ * Concurrent calls with the same key share one in-flight call. Without this, a burst of
+ * requests after the cache expires (e.g. a crawler) would run the same slow query many
+ * times in parallel.
  */
 export function memoizeAsync<Args extends unknown[], Return>(
   fn: (...args: Args) => Promise<Return> | Return,
@@ -114,29 +125,44 @@ export function memoizeAsync<Args extends unknown[], Return>(
     if (cachedValue) {
       debugLogger(`Cache hit for ${id}`);
       return cachedValue;
-    } else {
-      debugLogger(`Cache miss for ${id}, options: ${JSON.stringify(options)}`);
-      const result = await fn(...args);
-      // Nullish values can't be stored in the LRU cache and would be treated as a miss anyway
-      if (result !== null && result !== undefined) {
-        cacheSet(id, result, options);
-      }
-      return result;
     }
+
+    const pending = inFlight.get(id);
+    if (pending) {
+      debugLogger(`Joining in-flight call for ${id}`);
+      return pending as Promise<Return>;
+    }
+
+    debugLogger(`Cache miss for ${id}`);
+    const call = (async () => {
+      try {
+        const result = await fn(...args);
+        // Nullish values can't be stored in the LRU cache and would be treated as a miss anyway
+        if (result !== null && result !== undefined) {
+          cacheSet(id, result, options);
+        }
+        return result;
+      } finally {
+        inFlight.delete(id);
+      }
+    })();
+    inFlight.set(id, call);
+    return call;
   };
 }
 
 /**
  * Memoize data function such as a query
  *
- * Defaults TTL to our daily time.
+ * Defaults TTL to the time until the next daily data refresh, calculated when each value
+ * is cached. (Calculating it once here would freeze it at module load time, so entries
+ * would expire at the wrong time after the first day.)
  */
 export function memoizeDataAsync<Args extends unknown[], Return>(
   fn: (...args: Args) => Promise<Return> | Return,
   options: SetCacheOptions = {}
 ) {
-  const ttl = defaultTtlData();
-  return memoizeAsync<Args, Return>(fn, { ...options, ttl });
+  return memoizeAsync<Args, Return>(fn, { ...options, ttl: options.ttl ?? defaultTtlData });
 }
 
 /**
