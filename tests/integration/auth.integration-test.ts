@@ -169,6 +169,27 @@ test('authenticated admin sees the user list and can view a user detail page', a
   await auth.teardown();
 });
 
+test('can subscribe to a search with no results', async ({ page, context, baseURL }) => {
+  const email = 'test-no-results-subscribe@example.com';
+  const term = 'zzzznonexistentterm';
+  const auth = await integrationAuthenticate(email, page, context, baseURL);
+
+  await page.goto(`/search?term=${term}`);
+  await expect(page.getByText('No files were found').filter({ visible: true })).toBeVisible();
+
+  // If running again without a reset, then the subscription may still exist
+  if (await page.getByRole('button', { name: 'Subscribe', exact: true }).isVisible()) {
+    await page.getByRole('button', { name: 'Subscribe', exact: true }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Unsubscribe' })).toBeVisible();
+
+  // Saved search should be listed on the subscriptions page
+  await page.goto('/subscribe');
+  await expect(page.getByRole('link', { name: new RegExp(term) })).toBeVisible();
+
+  await auth.teardown();
+});
+
 test('basic notification test', async ({ page, context, baseURL }) => {
   const email = 'test-notification-test@example.com';
   const auth = await integrationAuthenticate(email, page, context, baseURL);
