@@ -12,7 +12,11 @@ if (env.sentrySvelteDsn) {
     dsn: env.sentrySvelteDsn,
     environment: env.environment,
     tracesSampleRate: 0.2,
-    profilesSampleRate: 0.2,
+    // v11 replaced per-transaction profilesSampleRate with session-based sampling.
+    // On Node, the session is the whole process: each server instance either profiles
+    // all of its sampled traces or none of them.
+    profileSessionSampleRate: 0.2,
+    profileLifecycle: 'trace',
     integrations: [nodeProfilingIntegration()]
   });
 }
