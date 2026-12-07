@@ -1,7 +1,7 @@
 import { mRecentlyAddedOrApprovedWithTafs, mFileCountByMonthByYear } from '$queries/files';
 import { getSessionUser } from '$server/auth-user';
 import { mBureauDetails } from '$queries/agencies';
-import { accountsByBureau } from '$queries/tafs';
+import { mAccountsByBureau } from '$queries/tafs';
 import { userSubscription } from '$queries/subscriptions';
 import { error } from '@sveltejs/kit';
 
@@ -19,7 +19,7 @@ export async function load({ params, locals }) {
 
   return {
     bureau,
-    accountsByBureau: await accountsByBureau(params.agencyId, params.bureauId),
+    accountsByBureau: await mAccountsByBureau(params.agencyId, params.bureauId),
     recentApportionments: await mRecentlyAddedOrApprovedWithTafs(20, {
       agencyId: params.agencyId,
       bureauId: params.bureauId

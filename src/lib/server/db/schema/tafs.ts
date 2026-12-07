@@ -188,6 +188,13 @@ export const tafs = pgTable(
         tafs.budgetBureauTitleId
       ),
       accountTitleIdIndex: index('tafs_account_title_id_index').on(tafs.accountTitleId),
+      // Agency, bureau, and account pages filter on all three IDs together
+      // (e.g. `tafsByAccount`, `accountDetails`; see PD-APPORTIONMENTS-BROWSER-GP).
+      agencyBureauAccountIdIndex: index('tafs_agency_bureau_account_id_index').on(
+        tafs.budgetAgencyTitleId,
+        tafs.budgetBureauTitleId,
+        tafs.accountTitleId
+      ),
       rptCatIndex: index('tafs_rpt_cat_index').on(tafs.rptCat),
       adjAutIndex: index('tafs_adj_aut_index').on(tafs.adjAut),
       createdAtIndex: index('tafs_created_at_index').on(tafs.createdAt),
