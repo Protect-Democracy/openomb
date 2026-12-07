@@ -63,9 +63,9 @@
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",
     "@auth/sveltekit": "^1.11.3",
-    "@aws-sdk/client-s3": "^3.1152.0",
-    "@aws-sdk/credential-providers": "^3.1152.0",
-    "@dotenvx/dotenvx": "^2.36.0",
+    "@aws-sdk/client-s3": "^3.1181.0",
+    "@aws-sdk/credential-providers": "^3.1181.0",
+    "@dotenvx/dotenvx": "^2.38.2",
     "@fontsource/domine": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
     "@sentry/browser": "^10.74.0",
