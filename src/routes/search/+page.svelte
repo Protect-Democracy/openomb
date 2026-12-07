@@ -177,6 +177,18 @@
                   <NoResults resultType="file" />
                 </div>
               </div>
+
+              <!-- Allow subscribing even with no results so users are notified if
+              matching apportionments are approved in the future. -->
+              <div class="subscription-action">
+                <SubscribeLink
+                  subscriptionType="search"
+                  {user}
+                  url={$url}
+                  {existingSubscription}
+                  variant="small"
+                />
+              </div>
             {/if}
           </Tab>
 

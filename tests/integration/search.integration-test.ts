@@ -26,6 +26,16 @@ test('repeated search params do not break the filter list', async ({ page }) => 
   expect(pageErrors).toEqual([]);
 });
 
+test('search with no file results still offers a subscription', async ({ page }) => {
+  // Users should be able to follow a search that has no matches yet, so they are
+  // notified if matching apportionments are approved later.
+  await page.goto('/search?term=zzzznonexistentterm');
+
+  await expect(page.getByText('No files were found').filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Follow Updates' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Log in to Subscribe' })).toBeVisible();
+});
+
 test('linked to search pages have some items', async ({ page }) => {
   // Since we are going to a number of pages here
   test.slow();
