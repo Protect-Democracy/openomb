@@ -2,8 +2,9 @@
  * OpenOMB MCP (Model Context Protocol) server (beta).
  *
  * Tools use the same (memoized) query functions as the website and REST API,
- * so results match what users see on the site.  Request limits are enforced
- * by the HTTP route.  See `docs/MCP.md`.
+ * so results match what users see on the site.  Every tool is registered
+ * read-only through `registerReadOnlyTool()` (`./register`).  Rate limiting
+ * is done by the CloudFront WAF.  See `docs/MCP.md`.
  * @module
  */
 import { McpServer } from '@modelcontextprotocol/server';
@@ -15,6 +16,10 @@ import { registerSearchApportionments } from './tools/search-apportionments';
 import { registerRecentApportionments } from './tools/recent-apportionments';
 import { registerGetApportionment } from './tools/get-apportionment';
 import { registerGetApportionmentSource } from './tools/get-apportionment-source';
+import { registerGetDataStatus } from './tools/get-data-status';
+import { registerBrowseAgencies } from './tools/browse-agencies';
+import { registerGetAccount } from './tools/get-account';
+import { registerListApprovers } from './tools/list-approvers';
 
 /**
  * What each tool needs to do its work.
@@ -42,7 +47,11 @@ export function createMcpServer({ siteOrigin }: { siteOrigin: string }): McpServ
   );
 
   const context: McpToolContext = { siteOrigin };
+  registerGetDataStatus(server);
   registerGetFaq(server, context);
+  registerBrowseAgencies(server, context);
+  registerGetAccount(server, context);
+  registerListApprovers(server, context);
   registerSearchApportionments(server, context);
   registerRecentApportionments(server, context);
   registerGetApportionment(server, context);

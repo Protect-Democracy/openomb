@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mcpBetaNotice } from '$lib/content/mcp';
 
-import type { APIResponse } from '@playwright/test';
+import type { APIRequestContext, APIResponse } from '@playwright/test';
 
 /**
  * End-to-end checks of the MCP endpoint (beta), enabled for tests via
@@ -28,6 +28,25 @@ async function jsonRpcResult(response: APIResponse) {
         .map((line) => line.slice('data: '.length))
         .join('');
   return JSON.parse(json);
+}
+
+/**
+ * Call a tool and return its structured result, failing on tool errors.
+ */
+async function callTool(
+  request: APIRequestContext,
+  name: string,
+  args: Record<string, unknown> = {}
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests walk loosely typed JSON results
+): Promise<Record<string, any>> {
+  const body = await jsonRpcResult(
+    await request.post('/mcp', {
+      headers,
+      data: { jsonrpc: '2.0', id: 100, method: 'tools/call', params: { name, arguments: args } }
+    })
+  );
+  expect(body.result.isError, JSON.stringify(body.result.content)).toBeFalsy();
+  return body.result.structuredContent;
 }
 
 test('mcp - initialize includes the beta notice and is not cached', async ({ request }) => {
@@ -61,9 +80,13 @@ test('mcp - lists tools and answers an FAQ question', async ({ request }) => {
   // An explicit list, so adding a tool means updating this test and checking
   // it against the anonymous, read-only rule in docs/MCP.md.
   expect(list.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+    'browse_agencies',
+    'get_account',
     'get_apportionment',
     'get_apportionment_source',
+    'get_data_status',
     'get_faq',
+    'list_approvers',
     'recent_apportionments',
     'search_apportionments'
   ]);
@@ -124,4 +147,126 @@ test('faq api - finds an FAQ by id', async ({ request }) => {
   expect(body.results[0].answerText).not.toMatch(/<[a-z]/i);
 
   expect((await request.get('/api/v1/faq?id=nope')).status()).toBe(404);
+});
+
+// Example questions (see "Example questions" in docs/MCP.md).  These assert
+// shape and links rather than exact values, which change with the test data.
+
+test('mcp example - is OpenOMB data up to date?', async ({ request }) => {
+  const result = await callTool(request, 'get_data_status');
+  expect(result.notice).toBe(mcpBetaNotice);
+  expect(result.status).toHaveProperty('lastUpdated');
+  expect(Date.parse(result.status.nextExpectedUpdate)).not.toBeNaN();
+
+  // Every result can be cached locally until the next collection
+  expect(result.cache).toMatchObject({ tool: 'get_data_status', args: {} });
+  expect(result.cache.key).toMatch(/^[0-9a-f]{16}$/);
+  expect(result.cache.validUntil).toBe(result.status.nextExpectedUpdate);
+});
+
+test("mcp example - what accounts does an agency's bureau have, and when were they first apportioned?", async ({
+  request
+}) => {
+  const agencies = await callTool(request, 'browse_agencies');
+  expect(agencies.level).toBe('agencies');
+  const agency = agencies.agencies[0];
+  expect(agency.webUrl).toContain(`/agency/${agency.id}`);
+
+  const bureaus = await callTool(request, 'browse_agencies', { agencyId: agency.id });
+  expect(bureaus.level).toBe('bureaus');
+  const bureau = bureaus.bureaus[0];
+
+  const accounts = await callTool(request, 'browse_agencies', {
+    agencyId: agency.id,
+    bureauId: bureau.id
+  });
+  expect(accounts.level).toBe('accounts');
+  const account = accounts.accounts[0];
+
+  const details = await callTool(request, 'get_account', {
+    agencyId: agency.id,
+    bureauId: bureau.id,
+    accountId: account.id
+  });
+  expect(details.account.webUrl).toBe(account.webUrl);
+  expect(details.account).toHaveProperty('firstApproved');
+  expect(details.tafs.length).toBeGreaterThan(0);
+  expect(details.tafs[0].fiscalYears[0].iterations.length).toBeGreaterThan(0);
+});
+
+test('mcp example - which apportionments did an approver sign?', async ({ request }) => {
+  const approvers = await callTool(request, 'list_approvers');
+  const approver = approvers.approvers[0];
+  expect(approver.webUrl).toContain(`/approver/${approver.approverId}`);
+
+  const search = await callTool(request, 'search_apportionments', {
+    approver: [approver.approverId]
+  });
+  expect(search.files.length).toBeGreaterThan(0);
+  for (const file of search.files) {
+    expect(file.approverId).toBe(approver.approverId);
+  }
+});
+
+test('mcp - unknown ids are tool errors, not empty results', async ({ request }) => {
+  const body = await jsonRpcResult(
+    await request.post('/mcp', {
+      headers,
+      data: {
+        jsonrpc: '2.0',
+        id: 30,
+        method: 'tools/call',
+        params: { name: 'browse_agencies', arguments: { agencyId: 'not-an-agency' } }
+      }
+    })
+  );
+  expect(body.result.isError).toBe(true);
+});
+
+test('status api - returns freshness and counts', async ({ request }) => {
+  const response = await request.get('/api/v1/status');
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body.results).toHaveProperty('lastUpdated');
+  expect(Date.parse(body.results.nextExpectedUpdate)).not.toBeNaN();
+  expect(body.results.counts).toHaveProperty('accounts');
+});
+
+test('agencies api - drills down from agencies to an account', async ({ request }) => {
+  const agencies = await (await request.get('/api/v1/agencies')).json();
+  const agencyId = agencies.results[0].budgetAgencyTitleId;
+
+  const agency = await (await request.get(`/api/v1/agencies/${agencyId}`)).json();
+  const bureauId = agency.results.bureaus[0].budgetBureauTitleId;
+
+  const bureau = await (
+    await request.get(`/api/v1/agencies/${agencyId}/bureaus/${bureauId}`)
+  ).json();
+  const accountId = bureau.results.accounts[0].accountTitleId;
+
+  const accountPath = `/api/v1/agencies/${agencyId}/bureaus/${bureauId}/accounts/${accountId}`;
+  const account = await request.get(accountPath);
+  expect(account.status()).toBe(200);
+  const accountBody = await account.json();
+  expect(accountBody.results.tafs.length).toBeGreaterThan(0);
+  expect(accountBody.results).toHaveProperty('firstApproved');
+
+  expect((await request.get(`${accountPath}?fiscalYear=abc`)).status()).toBe(400);
+  expect((await request.get('/api/v1/agencies/not-an-agency')).status()).toBe(404);
+  expect((await request.get(`/api/v1/agencies/${agencyId}/bureaus/not-a-bureau`)).status()).toBe(
+    404
+  );
+  expect(
+    (
+      await request.get(`/api/v1/agencies/${agencyId}/bureaus/${bureauId}/accounts/not-an-account`)
+    ).status()
+  ).toBe(404);
+});
+
+test('approvers api - lists approvers with file counts', async ({ request }) => {
+  const response = await request.get('/api/v1/approvers');
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body.results[0]).toHaveProperty('approverTitleId');
+  expect(body.results[0].fileCount).toBeGreaterThan(0);
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { testFileRow, testSiteOrigin } from '$tests/helpers/mcp';
-import { sourceFormat, summarizeFile } from './format';
+import { sourceFormat, stableStringify, summarizeFile } from './format';
 
 describe('sourceFormat', () => {
   it('detects formats from the URL extension', () => {
@@ -18,6 +18,7 @@ describe('summarizeFile', () => {
     const summary = summarizeFile(
       {
         ...testFileRow(),
+        approverTitleId: 'deputy-director',
         tafs: [
           {
             tafsId: '070-0613-2025-2029',
@@ -39,6 +40,7 @@ describe('summarizeFile', () => {
       fiscalYear: 2026,
       approvedAt: '2026-01-02T00:00:00.000Z',
       approvedBy: 'Deputy Director',
+      approverId: 'deputy-director',
       agencies: ['Department of Testing / Bureau of Tests'],
       accounts: [{ account: 'Operations', tafs: '070-0613 2025/2029', iteration: 2 }],
       webUrl: 'https://openomb.test/file/123',
@@ -67,5 +69,17 @@ describe('summarizeFile', () => {
       sourceFormat: 'pdf',
       excelUrl: null
     });
+  });
+});
+
+describe('stableStringify', () => {
+  it('gives the same string regardless of key order, at any depth', () => {
+    expect(stableStringify({ b: 1, a: { d: [2, 1], c: 'x' } })).toBe(
+      stableStringify({ a: { c: 'x', d: [2, 1] }, b: 1 })
+    );
+  });
+
+  it('keeps array order and drops undefined values', () => {
+    expect(stableStringify({ a: [2, 1], b: undefined })).toBe('{"a":[2,1]}');
   });
 });

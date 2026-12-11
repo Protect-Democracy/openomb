@@ -14,7 +14,9 @@ import {
   isNull,
   inArray,
   sql,
-  isNotNull
+  isNotNull,
+  max,
+  desc
 } from 'drizzle-orm';
 import { db } from '$db/connection';
 import { files } from '$schema/files';
@@ -376,15 +378,23 @@ export const fileStats = async function () {
 };
 
 /**
- * Distinct approvers with file counts
+ * Distinct approvers (by id, as used in /approver/[approverId] and the search
+ * `approver` filter) with file counts and most recent approval.
  */
 export const approvers = async function () {
   return (
     (await db
-      .select({ approverTitle: files.approverTitle, count: countDistinct(files.fileId) })
+      .select({
+        approverTitleId: files.approverTitleId,
+        // Titles can vary slightly for the same id; any one is fine to display
+        approverTitle: max(files.approverTitle),
+        fileCount: countDistinct(files.fileId),
+        latestApprovalTimestamp: max(files.approvalTimestamp)
+      })
       .from(files)
-      .groupBy(files.approverTitle)
-      .orderBy(files.approverTitle)) || []
+      .where(isNotNull(files.approverTitleId))
+      .groupBy(files.approverTitleId)
+      .orderBy(desc(countDistinct(files.fileId)))) || []
   );
 };
 export type ApproversResult = Awaited<ReturnType<typeof approvers>>;
@@ -508,3 +518,4 @@ export const mFilesWithoutTafs = memoizeDataAsync(filesWithoutTafs);
 export const mRecentlyApprovedWithTafs = memoizeDataAsync(recentlyApprovedWithTafs);
 export const mRecentlyAddedOrApprovedWithTafs = memoizeDataAsync(recentlyAddedOrApprovedWithTafs);
 export const mFileCountByMonthByYear = memoizeDataAsync(fileCountByMonthByYear);
+export const mApprovers = memoizeDataAsync(approvers);

@@ -148,6 +148,7 @@ export const tafsByAccount = async function (
   return await db
     .select({
       tafsId: tafs.tafsId,
+      tafsFormattedId: tafs.tafsFormattedId,
       cgacAgency: tafs.cgacAgency,
       cgacAcct: tafs.cgacAcct,
       allocationAgencyCode: tafs.allocationAgencyCode,
@@ -171,6 +172,7 @@ export const tafsByAccount = async function (
     )
     .orderBy(tafs.tafsId, tafs.fiscalYear, tafs.iteration);
 };
+export type TafsByAccountResult = Awaited<ReturnType<typeof tafsByAccount>>;
 
 // Memoized
 export const mAccounts = memoizeDataAsync(accounts);

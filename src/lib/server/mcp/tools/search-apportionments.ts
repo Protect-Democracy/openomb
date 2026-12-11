@@ -6,7 +6,9 @@
 import * as z from 'zod';
 import { parseCriterion } from '$lib/searches';
 import { fileSearchWithPaging } from '$queries/search';
-import { summarizeFile, toolResult } from '../format';
+import { summarizeFile, toolError } from '../format';
+import { registerReadOnlyTool } from '../register';
+import { agencyIdSchema, approverIdSchema, bureauIdSchema } from '../schemas';
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpToolContext } from '../server';
@@ -46,7 +48,8 @@ export function registerSearchApportionments(
   server: McpServer,
   { siteOrigin }: McpToolContext
 ): void {
-  server.registerTool(
+  registerReadOnlyTool(
+    server,
     'search_apportionments',
     {
       title: 'Search apportionments',
@@ -72,18 +75,15 @@ export function registerSearchApportionments(
           .max(50)
           .optional()
           .describe('Part of a Treasury account symbol, e.g. "070-0613" or "070-0613 2025/2029".'),
-        agencyId: z
-          .string()
-          .max(200)
+        agencyId: agencyIdSchema.optional(),
+        bureauId: bureauIdSchema.optional().describe('Bureau id; requires agencyId.'),
+        approver: z
+          .array(approverIdSchema)
+          .max(5)
           .optional()
           .describe(
-            'Agency id as used in OpenOMB URLs, e.g. "department-of-homeland-security" (openomb.org/agency/<agencyId>).'
+            "Approver ids (from list_approvers, or a result's approverId); matches files approved by any of them."
           ),
-        bureauId: z
-          .string()
-          .max(200)
-          .optional()
-          .describe('Bureau id as used in OpenOMB URLs; requires agencyId.'),
         fiscalYears: z.array(z.number().int().min(2000).max(2100)).max(10).optional(),
         approvedStart: z.iso.date().optional().describe('Approved on or after (YYYY-MM-DD).'),
         approvedEnd: z.iso.date().optional().describe('Approved on or before (YYYY-MM-DD).'),
@@ -108,10 +108,13 @@ export function registerSearchApportionments(
           .describe('Default is most recently approved first.'),
         page: z.number().int().min(1).max(100).optional(),
         limit: z.number().int().min(1).max(maxLimit).optional()
-      }),
-      annotations: { readOnlyHint: true, openWorldHint: false }
+      })
     },
     async (input) => {
+      if (input.bureauId && !input.agencyId) {
+        return toolError('bureauId requires agencyId.');
+      }
+
       // Same criterion parsing as the website and API, so results match
       const criterion = parseCriterion({
         term: input.terms,
@@ -120,6 +123,7 @@ export function registerSearchApportionments(
         agencyBureau: input.agencyId
           ? [input.agencyId, input.bureauId].filter(Boolean).join(',')
           : undefined,
+        approver: input.approver,
         year: input.fiscalYears,
         approvedStart: input.approvedStart,
         approvedEnd: input.approvedEnd,
@@ -145,10 +149,10 @@ export function registerSearchApportionments(
         })
       }));
 
-      return toolResult(
-        `${paging.count} matching file${paging.count === 1 ? '' : 's'}; showing page ${paging.page} of ${Math.max(paging.pages, 1)} (${results.length} files).`,
-        { paging, files: results }
-      );
+      return {
+        summary: `${paging.count} matching file${paging.count === 1 ? '' : 's'}; showing page ${paging.page} of ${Math.max(paging.pages, 1)} (${results.length} files).`,
+        data: { paging, files: results }
+      };
     }
   );
 }

@@ -6,6 +6,7 @@
 import { desc, eq, isNotNull } from 'drizzle-orm';
 import { db } from '$db/connection';
 import { collections } from '$schema/collections';
+import { memoizeDataAsync } from '$server/cache';
 
 /**
  * Get complete list of completed collections.
@@ -33,3 +34,8 @@ export const lastUpdated = async function () {
 
   return result[0];
 };
+export type LastUpdatedResult = Awaited<ReturnType<typeof lastUpdated>>;
+
+// Only changes when a collection completes, which is followed by the daily
+// cache refresh, so the shared data cache is safe here.
+export const mLastUpdated = memoizeDataAsync(lastUpdated);

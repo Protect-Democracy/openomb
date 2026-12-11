@@ -9,8 +9,9 @@
  */
 import * as z from 'zod';
 import { fileRecord } from '$queries/files';
-import { fileWebUrl, sourceLinks, toolError, toolResult } from '../format';
-import { fileIdSchema } from './get-apportionment';
+import { fileWebUrl, sourceLinks, toolError } from '../format';
+import { registerReadOnlyTool } from '../register';
+import { fileIdSchema } from '../schemas';
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpToolContext } from '../server';
@@ -43,14 +44,14 @@ export function registerGetApportionmentSource(
   server: McpServer,
   { siteOrigin }: McpToolContext
 ): void {
-  server.registerTool(
+  registerReadOnlyTool(
+    server,
     'get_apportionment_source',
     {
       title: 'Get apportionment source data',
       description:
         "OpenOMB's stored copy of the original OMB source for one file: the raw JSON for standard apportionments, or the extracted text for PDF letter apportionments and spend plans. Use this to check whether something that looks wrong (odd text, missing or strange amounts) is in OMB's original data or was introduced by OpenOMB, before reporting it as an OpenOMB problem. sourceUrl is the original on OMB's website.",
-      inputSchema: z.object({ fileId: fileIdSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: false }
+      inputSchema: z.object({ fileId: fileIdSchema })
     },
     async ({ fileId }) => {
       // Not memoized: a single primary key lookup, and the source can be
@@ -68,18 +69,18 @@ export function registerGetApportionmentSource(
 
       const raw = file.sourceData || file.sourceText || '';
       if (!raw) {
-        return toolResult(
-          `No stored source content for file ${file.fileId}; see sourceUrl for OMB's original.`,
-          { ...base, source: null, truncated: false }
-        );
+        return {
+          summary: `No stored source content for file ${file.fileId}; see sourceUrl for OMB's original.`,
+          data: { ...base, source: null, truncated: false }
+        };
       }
 
       const { source, truncated } = sourceContent(raw);
       const kind = file.sourceData ? 'raw OMB JSON' : 'text extracted from the OMB PDF';
-      return toolResult(
-        `Stored ${kind} for file ${file.fileId}${truncated ? ` (truncated to ${maxSourceChars} characters; see sourceUrl for the full file)` : ''}. This is OMB's data as collected, before OpenOMB processing.`,
-        { ...base, sourceKind: file.sourceData ? 'json' : 'pdf-text', source, truncated }
-      );
+      return {
+        summary: `Stored ${kind} for file ${file.fileId}${truncated ? ` (truncated to ${maxSourceChars} characters; see sourceUrl for the full file)` : ''}. This is OMB's data as collected, before OpenOMB processing.`,
+        data: { ...base, sourceKind: file.sourceData ? 'json' : 'pdf-text', source, truncated }
+      };
     }
   );
 }

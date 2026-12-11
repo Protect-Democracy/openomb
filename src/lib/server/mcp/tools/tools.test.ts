@@ -1,23 +1,53 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupTool, testFileRow } from '$tests/helpers/mcp';
 import { mcpBetaNotice } from '$lib/content/mcp';
-import { fileRecord, mFileDetails, mRecentlyApprovedWithTafs } from '$queries/files';
+import {
+  fileRecord,
+  mApprovers,
+  mFileDetails,
+  mFileStats,
+  mRecentlyApprovedWithTafs
+} from '$queries/files';
 import { fileSearchWithPaging } from '$queries/search';
+import { mLastUpdated } from '$queries/collections';
+import { mAgencies, mAgencyDetails, mBureauDetails, mBureausByAgency } from '$queries/agencies';
+import { mAccountDetails, mAccountsByBureau, mTafsByAccount, mTafsStats } from '$queries/tafs';
 import { registerGetFaq } from './get-faq';
 import { registerSearchApportionments } from './search-apportionments';
 import { registerRecentApportionments } from './recent-apportionments';
 import { registerGetApportionment } from './get-apportionment';
 import { registerGetApportionmentSource } from './get-apportionment-source';
+import { registerGetDataStatus } from './get-data-status';
+import { registerBrowseAgencies } from './browse-agencies';
+import { registerGetAccount } from './get-account';
+import { registerListApprovers } from './list-approvers';
 
 import type { CallToolResult } from '@modelcontextprotocol/server';
 
 // Tools use the shared query functions; mock them so no database is needed
 vi.mock('$queries/files', () => ({
   fileRecord: vi.fn(),
+  mApprovers: vi.fn(),
   mFileDetails: vi.fn(),
+  mFileStats: vi.fn(),
   mRecentlyApprovedWithTafs: vi.fn()
 }));
 vi.mock('$queries/search', () => ({ fileSearchWithPaging: vi.fn() }));
+vi.mock('$queries/collections', () => ({ mLastUpdated: vi.fn() }));
+vi.mock('$queries/agencies', () => ({
+  mAgencies: vi.fn(),
+  mAgencyDetails: vi.fn(),
+  mBureauDetails: vi.fn(),
+  mBureausByAgency: vi.fn()
+}));
+vi.mock('$queries/tafs', () => ({
+  mAccountDetails: vi.fn(),
+  mAccountsByBureau: vi.fn(),
+  mTafsByAccount: vi.fn(),
+  mTafsStats: vi.fn()
+}));
+
+const lastCollection = new Date('2026-12-10T07:00:00.000Z');
 
 const tafsRow = {
   tafsId: '070-0613-2025-2029',
@@ -63,11 +93,69 @@ function structured(result: unknown): Record<string, unknown> {
   expect(r.isError).toBeFalsy();
   const content = (r.structuredContent ?? {}) as Record<string, unknown>;
   expect(content.notice).toBe(mcpBetaNotice);
+  // Every successful result carries cache details for local saving
+  expect(content.cache).toMatchObject({
+    key: expect.stringMatching(/^[0-9a-f]{16}$/),
+    dataAsOf: lastCollection.toISOString(),
+    validUntil: expect.any(String)
+  });
   return content;
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(mLastUpdated).mockResolvedValue({
+    complete: lastCollection
+  } as unknown as Awaited<ReturnType<typeof mLastUpdated>>);
+});
+
+describe('shared tool behavior', () => {
+  it('gives equal cache keys for equal calls, whatever the argument order', async () => {
+    const tool = setupTool(registerGetFaq);
+    const a = structured(await tool.call({ query: 'iteration', id: undefined }));
+    const b = structured(await tool.call({ query: 'iteration' }));
+    const c = structured(await tool.call({ query: 'footnote' }));
+
+    const keyA = (a.cache as Record<string, unknown>).key;
+    expect((b.cache as Record<string, unknown>).key).toBe(keyA);
+    expect((c.cache as Record<string, unknown>).key).not.toBe(keyA);
+    // Arguments are echoed (without undefined values) so clients can index them
+    expect(a.cache).toMatchObject({ tool: 'get_faq', args: { query: 'iteration' } });
+  });
+
+  it('changes the cache key when the data is updated', async () => {
+    const tool = setupTool(registerGetFaq);
+    const before = structured(await tool.call({ query: 'iteration' }));
+
+    const later = new Date('2026-12-11T07:00:00.000Z');
+    vi.mocked(mLastUpdated).mockResolvedValue({
+      complete: later
+    } as unknown as Awaited<ReturnType<typeof mLastUpdated>>);
+    const r = (await tool.call({ query: 'iteration' })) as CallToolResult;
+    const cache = (r.structuredContent as Record<string, Record<string, unknown>>).cache;
+
+    expect(cache.dataAsOf).toBe(later.toISOString());
+    expect(cache.key).not.toBe((before.cache as Record<string, unknown>).key);
+  });
+
+  it('marks every tool read-only', () => {
+    for (const register of [
+      registerGetFaq,
+      registerSearchApportionments,
+      registerRecentApportionments,
+      registerGetApportionment,
+      registerGetApportionmentSource,
+      registerGetDataStatus,
+      registerBrowseAgencies,
+      registerGetAccount,
+      registerListApprovers
+    ]) {
+      expect(setupTool(register).config.annotations).toEqual({
+        readOnlyHint: true,
+        openWorldHint: false
+      });
+    }
+  });
 });
 
 describe('get_faq', () => {
@@ -300,5 +388,237 @@ describe('get_apportionment_source', () => {
     const tool = setupTool(registerGetApportionmentSource);
     const result = (await tool.call({ fileId: 'missing' })) as CallToolResult;
     expect(result.isError).toBe(true);
+  });
+});
+
+describe('search_apportionments approver filter', () => {
+  it('passes approver ids to the search criteria', async () => {
+    vi.mocked(fileSearchWithPaging).mockResolvedValue({
+      paging: { page: 1, offset: 0, pages: 0, size: 10, count: 0 },
+      files: []
+    });
+
+    const tool = setupTool(registerSearchApportionments);
+    structured(await tool.call({ approver: ['deputy-director'] }));
+    expect(fileSearchWithPaging).toHaveBeenCalledWith(
+      expect.objectContaining({ approver: ['deputy-director'] }),
+      expect.anything()
+    );
+  });
+
+  it('returns a tool error for a bureau without an agency', async () => {
+    const tool = setupTool(registerSearchApportionments);
+    const result = (await tool.call({ bureauId: 'bureau-of-tests' })) as CallToolResult;
+    expect(result.isError).toBe(true);
+    expect(fileSearchWithPaging).not.toHaveBeenCalled();
+  });
+});
+
+describe('get_data_status', () => {
+  it('returns freshness and counts', async () => {
+    vi.mocked(mTafsStats).mockResolvedValue({ totalAccounts: 1500, averageIterations: '3.456' });
+    vi.mocked(mFileStats).mockResolvedValue({
+      filesApprovedThisWeek: 10,
+      filesApprovedPastWeek: 12,
+      filesApprovedThisMonth: 40,
+      filesCurrentFiscalYear: 900
+    });
+
+    const tool = setupTool(registerGetDataStatus);
+    const data = structured(await tool.call({}));
+    expect(data.status).toMatchObject({
+      lastUpdated: lastCollection.toISOString(),
+      nextExpectedUpdate: expect.any(String),
+      counts: { accounts: 1500, averageIterationsPerTafsYear: 3.5, filesApprovedThisWeek: 10 }
+    });
+  });
+});
+
+describe('browse_agencies', () => {
+  it('lists agencies, filtered by a title query', async () => {
+    vi.mocked(mAgencies).mockResolvedValue([
+      {
+        budgetAgencyTitle: 'Department of Homeland Security',
+        budgetAgencyTitleId: 'department-of-homeland-security',
+        fileCount: 900,
+        latestApprovalTimestamp: '2026-12-01 12:00:00'
+      },
+      {
+        budgetAgencyTitle: 'Department of Testing',
+        budgetAgencyTitleId: 'department-of-testing',
+        fileCount: 5,
+        latestApprovalTimestamp: null
+      }
+    ] as unknown as Awaited<ReturnType<typeof mAgencies>>);
+
+    const tool = setupTool(registerBrowseAgencies);
+    const data = structured(await tool.call({ query: 'homeland' }));
+    expect(mAgencies).toHaveBeenCalledWith('names');
+    expect(data).toMatchObject({ level: 'agencies', total: 1, truncated: false });
+    expect(data.agencies).toEqual([
+      {
+        id: 'department-of-homeland-security',
+        title: 'Department of Homeland Security',
+        fileCount: 900,
+        latestApproval: new Date('2026-12-01 12:00:00').toISOString(),
+        webUrl: 'https://openomb.test/agency/department-of-homeland-security'
+      }
+    ]);
+  });
+
+  it("lists an agency's bureaus", async () => {
+    vi.mocked(mAgencyDetails).mockResolvedValue({
+      budgetAgencyTitle: 'Department of Testing'
+    } as unknown as Awaited<ReturnType<typeof mAgencyDetails>>);
+    vi.mocked(mBureausByAgency).mockResolvedValue([
+      { budgetBureauTitle: 'Bureau of Tests', budgetBureauTitleId: 'bureau-of-tests', fileCount: 3 }
+    ] as unknown as Awaited<ReturnType<typeof mBureausByAgency>>);
+
+    const tool = setupTool(registerBrowseAgencies);
+    const data = structured(await tool.call({ agencyId: 'department-of-testing' }));
+    expect(data).toMatchObject({ level: 'bureaus', agency: 'Department of Testing' });
+    expect(data.bureaus).toEqual([
+      {
+        id: 'bureau-of-tests',
+        title: 'Bureau of Tests',
+        fileCount: 3,
+        webUrl: 'https://openomb.test/agency/department-of-testing/bureau/bureau-of-tests'
+      }
+    ]);
+  });
+
+  it("lists a bureau's accounts", async () => {
+    vi.mocked(mBureauDetails).mockResolvedValue({
+      budgetBureauTitle: 'Bureau of Tests',
+      budgetAgencyTitle: 'Department of Testing'
+    } as unknown as Awaited<ReturnType<typeof mBureauDetails>>);
+    vi.mocked(mAccountsByBureau).mockResolvedValue([
+      { accountTitle: 'Operations', accountTitleId: 'operations', fileCount: 2 }
+    ]);
+
+    const tool = setupTool(registerBrowseAgencies);
+    const data = structured(
+      await tool.call({ agencyId: 'department-of-testing', bureauId: 'bureau-of-tests' })
+    );
+    expect(mAccountsByBureau).toHaveBeenCalledWith('department-of-testing', 'bureau-of-tests');
+    expect((data.accounts as Record<string, unknown>[])[0]).toMatchObject({
+      id: 'operations',
+      webUrl:
+        'https://openomb.test/agency/department-of-testing/bureau/bureau-of-tests/account/operations'
+    });
+  });
+
+  it('returns tool errors for unknown ids and a bureau without an agency', async () => {
+    const tool = setupTool(registerBrowseAgencies);
+
+    vi.mocked(mAgencyDetails).mockResolvedValue(null);
+    expect(((await tool.call({ agencyId: 'nope' })) as CallToolResult).isError).toBe(true);
+
+    vi.mocked(mBureauDetails).mockResolvedValue(null);
+    expect(
+      ((await tool.call({ agencyId: 'department-of-testing', bureauId: 'nope' })) as CallToolResult)
+        .isError
+    ).toBe(true);
+
+    expect(((await tool.call({ bureauId: 'bureau-of-tests' })) as CallToolResult).isError).toBe(
+      true
+    );
+  });
+});
+
+describe('get_account', () => {
+  const ids = {
+    agencyId: 'department-of-testing',
+    bureauId: 'bureau-of-tests',
+    accountId: 'operations'
+  };
+
+  it("returns the account's TAFS by fiscal year with links and first/last approval", async () => {
+    vi.mocked(mAccountDetails).mockResolvedValue({
+      accountTitle: 'Operations',
+      accountTitleId: 'operations',
+      fileCount: 3,
+      bureau: { budgetBureauTitle: 'Bureau of Tests', budgetAgencyTitle: 'Department of Testing' }
+    } as unknown as Awaited<ReturnType<typeof mAccountDetails>>);
+    vi.mocked(mTafsByAccount).mockResolvedValue([
+      {
+        tafsId: '070-0613',
+        tafsFormattedId: '070-0613 2026',
+        fiscalYear: 2026,
+        iteration: 2,
+        fileId: '200',
+        approvalTimestamp: new Date('2026-02-01T00:00:00.000Z')
+      },
+      {
+        tafsId: '070-0613',
+        tafsFormattedId: '070-0613 2026',
+        fiscalYear: 2026,
+        iteration: 1,
+        fileId: '100',
+        approvalTimestamp: new Date('2025-10-01T00:00:00.000Z')
+      }
+    ] as unknown as Awaited<ReturnType<typeof mTafsByAccount>>);
+
+    const tool = setupTool(registerGetAccount);
+    const data = structured(await tool.call(ids));
+    expect(mTafsByAccount).toHaveBeenCalledWith(
+      'department-of-testing',
+      'bureau-of-tests',
+      'operations'
+    );
+    expect(data.account).toMatchObject({
+      title: 'Operations',
+      bureau: 'Bureau of Tests',
+      firstApproved: '2025-10-01T00:00:00.000Z',
+      lastApproved: '2026-02-01T00:00:00.000Z',
+      webUrl:
+        'https://openomb.test/agency/department-of-testing/bureau/bureau-of-tests/account/operations'
+    });
+    const tafs = (data.tafs as Record<string, unknown>[])[0];
+    expect(tafs).toMatchObject({ tafs: '070-0613 2026' });
+    const year = (tafs.fiscalYears as Record<string, unknown>[])[0];
+    expect(year).toMatchObject({ fiscalYear: 2026, iterationCount: 2 });
+    expect((year.iterations as Record<string, unknown>[]).map((i) => i.iteration)).toEqual([1, 2]);
+    expect((year.iterations as Record<string, unknown>[])[0].webUrl).toBe(
+      'https://openomb.test/file/100'
+    );
+  });
+
+  it('returns a tool error for an unknown account', async () => {
+    vi.mocked(mAccountDetails).mockResolvedValue(null);
+    const tool = setupTool(registerGetAccount);
+    expect(((await tool.call(ids)) as CallToolResult).isError).toBe(true);
+    expect(mTafsByAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe('list_approvers', () => {
+  it('lists approvers with ids usable in search, filtered by a query', async () => {
+    vi.mocked(mApprovers).mockResolvedValue([
+      {
+        approverTitleId: 'deputy-director',
+        approverTitle: 'Deputy Director',
+        fileCount: 100,
+        latestApprovalTimestamp: new Date('2026-12-01T00:00:00.000Z')
+      },
+      {
+        approverTitleId: 'program-associate-director',
+        approverTitle: 'Program Associate Director',
+        fileCount: 50,
+        latestApprovalTimestamp: null
+      }
+    ]);
+
+    const tool = setupTool(registerListApprovers);
+    const data = structured(await tool.call({ query: 'deputy' }));
+    expect(data.approvers).toEqual([
+      {
+        approverId: 'deputy-director',
+        title: 'Deputy Director',
+        fileCount: 100,
+        latestApproval: '2026-12-01T00:00:00.000Z',
+        webUrl: 'https://openomb.test/approver/deputy-director'
+      }
+    ]);
   });
 });

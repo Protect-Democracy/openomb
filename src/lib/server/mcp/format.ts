@@ -7,8 +7,10 @@
  * can verify what the model tells them.
  * @module
  */
+import { createHash } from 'node:crypto';
 import { formatFileTitle } from '$lib/formatters';
 import { mcpBetaNotice } from '$lib/content/mcp';
+import { dataFreshness } from '$server/data-status';
 
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { filesSelect } from '$schema/files';
@@ -26,6 +28,7 @@ export type SummarizableFile = Pick<
   | 'fiscalYear'
   | 'approvalTimestamp'
   | 'approverTitle'
+  | 'approverTitleId'
   | 'folder'
   | 'budgetAgencyTitle'
   | 'budgetBureauTitle'
@@ -98,6 +101,46 @@ export function fileWebUrl(siteOrigin: string, fileId: string): string {
 }
 
 /**
+ * A timestamp as ISO text, or null.  Aggregates such as `max()` over a
+ * subquery can come back from the driver as strings rather than Dates.
+ */
+export function isoOrNull(value: Date | string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/**
+ * URL of an agency, bureau, or account page on the site, depending on which
+ * ids are given.
+ *
+ * @param siteOrigin - Origin of the site.
+ * @param ids - Agency id, then optionally bureau and account ids.
+ */
+export function agencyWebUrl(
+  siteOrigin: string,
+  { agencyId, bureauId, accountId }: { agencyId: string; bureauId?: string; accountId?: string }
+): string {
+  let path = `/agency/${encodeURIComponent(agencyId)}`;
+  if (bureauId) {
+    path += `/bureau/${encodeURIComponent(bureauId)}`;
+    if (accountId) {
+      path += `/account/${encodeURIComponent(accountId)}`;
+    }
+  }
+  return new URL(path, siteOrigin).toString();
+}
+
+/**
+ * URL of an approver's page on the site.
+ */
+export function approverWebUrl(siteOrigin: string, approverId: string): string {
+  return new URL(`/approver/${encodeURIComponent(approverId)}`, siteOrigin).toString();
+}
+
+/**
  * Links to the OMB source file OpenOMB collected (JSON for standard
  * apportionments, PDF otherwise), so it can be used to check whether an
  * issue is in OMB's data or in OpenOMB's processing.
@@ -128,6 +171,8 @@ export function summarizeFile(file: SummarizableFile, siteOrigin: string) {
     fiscalYear: file.fiscalYear,
     approvedAt: file.approvalTimestamp?.toISOString() ?? null,
     approvedBy: file.approverTitle,
+    // Usable directly as the search_apportionments `approver` filter
+    approverId: file.approverTitleId,
     agencies: uniqueValues([
       ...tafs.map((t) => [t.budgetAgencyTitle, t.budgetBureauTitle].filter(Boolean).join(' / ')),
       [file.budgetAgencyTitle, file.budgetBureauTitle].filter(Boolean).join(' / '),
@@ -148,15 +193,79 @@ export function summarizeFile(file: SummarizableFile, siteOrigin: string) {
 export type FileSummary = ReturnType<typeof summarizeFile>;
 
 /**
+ * JSON with object keys sorted at every level, so equal values always give
+ * the same string regardless of key order.
+ */
+export function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
+        )
+      : v
+  );
+}
+
+/**
+ * Caching details attached to every successful tool result, so assistants
+ * that can write files can save results and reuse them instead of calling
+ * again (see the instructions in `$lib/content/mcp`).
+ *
+ * The assistant can't know `key` before calling, so `tool` and `args` (in a
+ * stable key order, without undefined values) are included for it to record
+ * in its own index and match future calls against.
+ */
+export interface ToolCacheInfo {
+  /** Short, filename-safe id for this tool + arguments + data version. */
+  key: string;
+  tool: string;
+  args: unknown;
+  /** When the data was last updated (ISO), or null. */
+  dataAsOf: string | null;
+  /** Results can be reused until this time (ISO). */
+  validUntil: string;
+}
+
+/**
+ * Build the cache details for a tool call.
+ *
+ * @param tool - Tool name.
+ * @param args - Parsed tool arguments.
+ */
+export async function toolCacheInfo(tool: string, args: unknown): Promise<ToolCacheInfo> {
+  const { lastUpdated, nextExpectedUpdate } = await dataFreshness();
+  // Round trip drops undefined values, so omitted and undefined args match
+  const normalizedArgs = JSON.parse(stableStringify(args ?? {})) as unknown;
+  const key = createHash('sha256')
+    .update(`${tool}:${stableStringify(normalizedArgs)}:${lastUpdated ?? ''}`)
+    .digest('hex')
+    .slice(0, 16);
+
+  return {
+    key,
+    tool,
+    args: normalizedArgs,
+    dataAsOf: lastUpdated,
+    validUntil: nextExpectedUpdate
+  };
+}
+
+/**
  * Successful tool result: a short human-readable summary plus the data,
- * always carrying the beta notice.  The data is included both as
- * `structuredContent` and as JSON text, since many clients only show text.
+ * always carrying the beta notice (and cache details when given).  The data
+ * is included both as `structuredContent` and as JSON text, since many
+ * clients only show text.
  *
  * @param summary - One or two sentences describing the result.
  * @param data - Result data (must be JSON serializable).
+ * @param cache - Cache details from `toolCacheInfo()`.
  */
-export function toolResult(summary: string, data: Record<string, unknown>): CallToolResult {
-  const structuredContent = { notice: mcpBetaNotice, ...data };
+export function toolResult(
+  summary: string,
+  data: Record<string, unknown>,
+  cache?: ToolCacheInfo
+): CallToolResult {
+  const structuredContent = { notice: mcpBetaNotice, ...data, ...(cache && { cache }) };
   return {
     content: [
       {

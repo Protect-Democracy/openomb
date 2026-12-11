@@ -4,7 +4,7 @@
  */
 import * as z from 'zod';
 import { faqAsText, faqPath, faqs, findFaqs } from '$lib/content/faq';
-import { toolResult } from '../format';
+import { registerReadOnlyTool } from '../register';
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpToolContext } from '../server';
@@ -20,7 +20,8 @@ export function registerGetFaq(server: McpServer, { siteOrigin }: McpToolContext
   const faqIndex = () =>
     faqs.map((faq) => ({ id: faq.id, question: faqAsText(faq.question), url: url(faq.id) }));
 
-  server.registerTool(
+  registerReadOnlyTool(
+    server,
     'get_faq',
     {
       title: 'OpenOMB FAQ',
@@ -33,26 +34,25 @@ export function registerGetFaq(server: McpServer, { siteOrigin }: McpToolContext
           .optional()
           .describe('Keywords, e.g. "iteration" or "continuing resolution".'),
         id: z.string().max(100).optional().describe('Exact FAQ id from a previous result.')
-      }),
-      annotations: { readOnlyHint: true, openWorldHint: false }
+      })
     },
     async ({ query, id }) => {
       if (!query && !id) {
-        return toolResult(`${faqs.length} FAQ entries are available.`, { faqs: faqIndex() });
+        return { summary: `${faqs.length} FAQ entries are available.`, data: { faqs: faqIndex() } };
       }
 
       const found = findFaqs({ query, id });
       if (!found.length) {
         // Give the model the full list so it can pick a better match
-        return toolResult(
-          'No FAQ matched. Here are all FAQ questions; call again with one of these ids.',
-          { faqs: faqIndex() }
-        );
+        return {
+          summary: 'No FAQ matched. Here are all FAQ questions; call again with one of these ids.',
+          data: { faqs: faqIndex() }
+        };
       }
 
-      return toolResult(
-        `Found ${found.length} matching FAQ entr${found.length === 1 ? 'y' : 'ies'}.`,
-        {
+      return {
+        summary: `Found ${found.length} matching FAQ entr${found.length === 1 ? 'y' : 'ies'}.`,
+        data: {
           faqs: found.slice(0, maxFaqResults).map((faq) => ({
             id: faq.id,
             question: faqAsText(faq.question),
@@ -60,7 +60,7 @@ export function registerGetFaq(server: McpServer, { siteOrigin }: McpToolContext
             url: url(faq.id)
           }))
         }
-      );
+      };
     }
   );
 }

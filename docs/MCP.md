@@ -23,30 +23,63 @@ OpenOMB has an experimental [Model Context Protocol](https://modelcontextprotoco
 ```
 src/routes/mcp/+server.ts          # HTTP endpoint: flag and Origin checks; serves one request
 src/lib/server/mcp/server.ts       # createMcpServer(): server info, instructions, tool registration
-src/lib/server/mcp/format.ts       # Trims query results; adds links and the beta notice
+src/lib/server/mcp/register.ts     # registerReadOnlyTool(): read-only annotations and the cache block for every tool
+src/lib/server/mcp/schemas.ts      # Shared input schemas (file, agency, bureau, account, and approver ids)
+src/lib/server/mcp/format.ts       # Trims query results; adds links, the beta notice, and cache keys
 src/lib/server/mcp/tools/*.ts      # One file per tool
 src/lib/content/mcp.ts             # Beta notice and server instructions
 src/lib/content/faq.ts             # FAQ content (also used by /faq and /api/v1/faq)
+src/lib/server/data-status.ts      # Data freshness and counts (also used by /api/v1/status)
+src/lib/accounts.ts                # groupTafsByAccount() (also used by the account API route)
 ```
 
 ## Tools
 
-| Tool                       | Data                                                                                      |
-| -------------------------- | ----------------------------------------------------------------------------------------- |
-| `get_faq`                  | `findFaqs()` in `$lib/content/faq` (same content as `/faq` and `/api/v1/faq`)             |
-| `search_apportionments`    | `fileSearchWithPaging()` (same as `/api/v1/files/search`)                                 |
-| `recent_apportionments`    | `mRecentlyApprovedWithTafs()`                                                             |
-| `get_apportionment`        | `mFileDetails()` (same data as the file page)                                             |
-| `get_apportionment_source` | `fileRecord()`: OpenOMB's stored copy of OMB's original JSON, or text extracted from PDFs |
+| Tool                       | Data                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| `get_faq`                  | `findFaqs()` in `$lib/content/faq` (same content as `/faq` and `/api/v1/faq`)               |
+| `search_apportionments`    | `fileSearchWithPaging()` (same as `/api/v1/files/search`)                                   |
+| `recent_apportionments`    | `mRecentlyApprovedWithTafs()`                                                               |
+| `get_apportionment`        | `mFileDetails()` (same data as the file page)                                               |
+| `get_apportionment_source` | `fileRecord()`: OpenOMB's stored copy of OMB's original JSON, or text extracted from PDFs   |
+| `get_data_status`          | `dataStatus()` in `$server/data-status` (same as `/api/v1/status`)                          |
+| `browse_agencies`          | `mAgencies()`, `mBureausByAgency()`, `mAccountsByBureau()` (same as `/api/v1/agencies/...`) |
+| `get_account`              | `mAccountDetails()` + `mTafsByAccount()`, grouped by `groupTafsByAccount()`                 |
+| `list_approvers`           | `mApprovers()` (same as `/api/v1/approvers`); ids feed the search `approver` filter         |
 
 ## Rate limiting
 
 Rate limiting for the whole site, including `/mcp` and `/api/v1/`, is done by the CloudFront WAF in `tofu/waf.tf`, not in the app. The WAF sees the real client IP and counts across all app containers, and the load balancer only accepts traffic from CloudFront, so the limits can't be bypassed.
 
-- `/mcp` has its own rule, counted per IP and User-Agent, because hosted assistants send many users' requests from a few shared IPs.
+- `/mcp` has its own, higher per-IP rule (100 requests per minute), because hosted assistants send many users' requests from a few shared IPs. It is per IP only: with custom keys, the WAF does not count requests missing a key (such as a User-Agent) at all.
 - `/mcp` and `/api/v1/` get `429` with a `Retry-After` header when over the limit (not a CAPTCHA, which programmatic clients can't solve).
 - The server instructions (`src/lib/content/mcp.ts`) tell assistants how to handle `429`, `403`, and server errors.
 - There is no rate limiting in local development or tests.
+
+## Caching
+
+Data changes at most once a day, so results can be reused until the next collection.
+
+- Every tool result has a `cache` block: `{ key, tool, args, dataAsOf, validUntil }`, added by `registerReadOnlyTool()`.
+  - `key` is the first 16 hex characters of the SHA-256 of the tool name, the arguments (keys sorted, undefined dropped), and the last collection time. The same call gives the same key until the data updates.
+  - `validUntil` is the next expected refresh, rounded to the minute (`dataFreshness()`).
+- The instructions tell assistants that can write files to save results as `<temp dir>/openomb-mcp/<key>.json` with an `index.jsonl` of tool, args, key, and `validUntil`, check it before calling, and delete expired entries. Assistants without files reuse results already in the conversation.
+- REST API users get the same guidance on `/developers`: cache by URL until `nextExpectedUpdate` from `/api/v1/status`.
+
+## Example questions
+
+Each new tool has an integration test phrased around its example question in `tests/integration/mcp.integration-test.ts`.
+
+| Question                                                       | Tool(s)                                    |
+| -------------------------------------------------------------- | ------------------------------------------ |
+| What is an apportionment?                                      | `get_faq`                                  |
+| What did OMB approve most recently?                            | `recent_apportionments`                    |
+| Find FY2026 apportionments with footnotes about funds on hold. | `search_apportionments`                    |
+| Tell me about apportionment file 11567566.                     | `get_apportionment`                        |
+| Is OpenOMB's data up to date?                                  | `get_data_status`                          |
+| What bureaus and accounts does DHS have?                       | `browse_agencies`                          |
+| When was FEMA's Disaster Relief Fund first apportioned?        | `browse_agencies` → `get_account`          |
+| Which apportionments did a specific approver sign this year?   | `list_approvers` → `search_apportionments` |
 
 ## Trying it locally
 
@@ -62,18 +95,14 @@ Rate limiting for the whole site, including `/mcp` and `/api/v1/`, is done by th
      npx @modelcontextprotocol/inspector
      ```
    - Check the connection with `claude mcp get openomb-local`; it should show "Connected".
-3. Ask things like:
-   - "What is an apportionment?"
-   - "What did OMB approve most recently?"
-   - "Find FY2026 apportionments with footnotes about funds on hold."
-   - "Tell me about apportionment file 11567566."
+3. Ask the [example questions](#example-questions).
 4. Check that answers mention the beta status and link to OpenOMB pages.
 
 To remove it from Claude Code afterwards: `claude mcp remove openomb-local`.
 
 ## Adding a tool
 
-1. Find the query function that answers the question (prefer the memoized `m*` version). If an API route has the logic you need, move it into a shared function that both use. The tool must only read data (see "Anonymous and read-only" above); set `annotations: { readOnlyHint: true, openWorldHint: false }`.
-2. Add `src/lib/server/mcp/tools/<tool-name>.ts` exporting a `register*` function. Cap any size or page inputs, use `summarizeFile()`/`toolResult()` from `format.ts`, and return `toolError()` for expected problems such as an unknown id.
+1. Find the query function that answers the question (prefer the memoized `m*` version). If an API route has the logic you need, move it into a shared function that both use. The tool must only read data (see "Anonymous and read-only" above).
+2. Add `src/lib/server/mcp/tools/<tool-name>.ts` exporting a `register*` function that calls `registerReadOnlyTool()` (`register.ts`), which sets the read-only annotations and adds the beta notice and cache block. The handler returns `{ summary, data }`, or `toolError()` for expected problems such as an unknown id. Cap any size or page inputs, reuse id schemas from `schemas.ts`, and use `summarizeFile()` and the URL helpers from `format.ts`.
 3. Register it in `createMcpServer()` in `src/lib/server/mcp/server.ts`, and mention it in the instructions in `src/lib/content/mcp.ts` if the model needs guidance on when to use it.
-4. Add tests to `src/lib/server/mcp/tools/tools.test.ts` (uses `setupTool()` from `tests/helpers/mcp.ts`, with the query module mocked), and update the tool list in `tests/integration/mcp.integration-test.ts`.
+4. Add tests to `src/lib/server/mcp/tools/tools.test.ts` (uses `setupTool()` from `tests/helpers/mcp.ts`, with the query module mocked), update the tool list in `tests/integration/mcp.integration-test.ts`, and add an example-question test and table row above. If the data is useful outside MCP, add a matching `/api/v1` route and list it on `/developers`.

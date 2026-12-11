@@ -4,7 +4,9 @@
  */
 import * as z from 'zod';
 import { mRecentlyApprovedWithTafs } from '$queries/files';
-import { summarizeFile, toolResult } from '../format';
+import { summarizeFile, toolError } from '../format';
+import { registerReadOnlyTool } from '../register';
+import { agencyIdSchema, bureauIdSchema } from '../schemas';
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpToolContext } from '../server';
@@ -19,7 +21,8 @@ export function registerRecentApportionments(
   server: McpServer,
   { siteOrigin }: McpToolContext
 ): void {
-  server.registerTool(
+  registerReadOnlyTool(
+    server,
     'recent_apportionments',
     {
       title: 'Recent apportionments',
@@ -27,23 +30,14 @@ export function registerRecentApportionments(
         'The most recently approved apportionments and spend plans, newest first, optionally for one agency (and bureau). For other filters, use search_apportionments with approvedStart.',
       inputSchema: z.object({
         limit: z.number().int().min(1).max(maxLimit).optional(),
-        agencyId: z
-          .string()
-          .max(200)
-          .optional()
-          .describe('Agency id as used in OpenOMB URLs, e.g. "department-of-homeland-security".'),
-        bureauId: z
-          .string()
-          .max(200)
-          .optional()
-          .describe('Bureau id as used in OpenOMB URLs; requires agencyId.')
-      }),
-      annotations: { readOnlyHint: true, openWorldHint: false }
+        agencyId: agencyIdSchema.optional(),
+        bureauId: bureauIdSchema.optional().describe('Bureau id; requires agencyId.')
+      })
     },
     async ({ limit, agencyId, bureauId }) => {
       // Checked here because the query throws on this combination
       if (bureauId && !agencyId) {
-        return toolResult('bureauId requires agencyId.', { files: [] });
+        return toolError('bureauId requires agencyId.');
       }
 
       const files = await mRecentlyApprovedWithTafs(limit ?? defaultLimit, {
@@ -51,7 +45,10 @@ export function registerRecentApportionments(
         bureauId
       });
       const results = files.map((file) => summarizeFile(file, siteOrigin));
-      return toolResult(`${results.length} most recently approved files.`, { files: results });
+      return {
+        summary: `${results.length} most recently approved files.`,
+        data: { files: results }
+      };
     }
   );
 }

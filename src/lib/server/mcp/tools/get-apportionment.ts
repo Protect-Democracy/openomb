@@ -5,17 +5,13 @@
 import * as z from 'zod';
 import { omit } from 'lodash-es';
 import { mFileDetails } from '$queries/files';
-import { fileWebUrl, summarizeFile, toolError, toolResult } from '../format';
+import { fileWebUrl, summarizeFile, toolError } from '../format';
+import { registerReadOnlyTool } from '../register';
+import { fileIdSchema } from '../schemas';
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpToolContext } from '../server';
 import type { FileDetailsTafs } from '$queries/files';
-
-/** Shared file id validation for tools that take a file id. */
-export const fileIdSchema = z
-  .string()
-  .regex(/^[a-zA-Z0-9_-]{1,100}$/, 'Invalid file id')
-  .describe('OpenOMB file id, e.g. from a search result or an openomb.org/file/<fileId> URL.');
 
 /**
  * Compact TAFS (account schedule) details.  Line amounts are only included
@@ -62,7 +58,8 @@ function summarizeTafs(
  * Register the `get_apportionment` tool.
  */
 export function registerGetApportionment(server: McpServer, { siteOrigin }: McpToolContext): void {
-  server.registerTool(
+  registerReadOnlyTool(
+    server,
     'get_apportionment',
     {
       title: 'Get apportionment',
@@ -74,8 +71,7 @@ export function registerGetApportionment(server: McpServer, { siteOrigin }: McpT
           .boolean()
           .optional()
           .describe('Include line numbers, descriptions, and approved dollar amounts.')
-      }),
-      annotations: { readOnlyHint: true, openWorldHint: false }
+      })
     },
     async ({ fileId, includeLines }) => {
       const file = await mFileDetails(fileId);
@@ -85,19 +81,22 @@ export function registerGetApportionment(server: McpServer, { siteOrigin }: McpT
 
       // Accounts are covered in full by `tafs` below
       const summary = omit(summarizeFile(file, siteOrigin), 'accounts');
-      return toolResult(`Apportionment file ${file.fileId}: ${summary.title ?? 'untitled'}.`, {
-        file: {
-          ...summary,
-          fundsProvidedBy: file.fundsProvidedByParsed,
-          tafs: file.tafs.map((t) =>
-            summarizeTafs(t, siteOrigin, file.fileId, includeLines === true)
-          ),
-          footnotes: file.footnotes.map((f) => ({
-            footnoteNumber: f.footnoteNumber,
-            text: f.footnoteText ?? ''
-          }))
+      return {
+        summary: `Apportionment file ${file.fileId}: ${summary.title ?? 'untitled'}.`,
+        data: {
+          file: {
+            ...summary,
+            fundsProvidedBy: file.fundsProvidedByParsed,
+            tafs: file.tafs.map((t) =>
+              summarizeTafs(t, siteOrigin, file.fileId, includeLines === true)
+            ),
+            footnotes: file.footnotes.map((f) => ({
+              footnoteNumber: f.footnoteNumber,
+              text: f.footnoteText ?? ''
+            }))
+          }
         }
-      });
+      };
     }
   );
 }

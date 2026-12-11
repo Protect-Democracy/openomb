@@ -95,6 +95,16 @@
 }`}
 </pre>
 
+  <h3>Caching</h3>
+
+  <p>
+    Data is collected once a day, so responses do not change between updates. Please cache responses
+    by URL until the <code>nextExpectedUpdate</code> time from
+    <code>/api/v1/status</code>, rather than requesting the same data repeatedly. Requests are rate
+    limited, and clients that send too many get a <code>429</code> response with a
+    <code>Retry-After</code> header.
+  </p>
+
   <h3>Endpoints</h3>
 
   <table>
@@ -204,6 +214,61 @@
       <tr>
         <td> <code>/api/v1/collections</code></td>
         <td>Get a list of completed collections (i.e. scraping runs).</td>
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/status</code></td>
+        <td
+          >When data was last updated, when it next expects to change (<code class="code-alt"
+            >nextExpectedUpdate</code
+          >), and dataset counts.</td
+        >
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies</code></td>
+        <td>All agencies with file counts and most recent approval.</td>
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies/[agencyId]</code></td>
+        <td>One agency's details and its bureaus.</td>
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies/[agencyId]/bureaus/[bureauId]</code></td>
+        <td>One bureau's details and its accounts.</td>
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies/[agencyId]/bureaus/[bureauId]/accounts/[accountId]</code></td>
+        <td
+          >One account's details, first and last approval, and its TAFS by fiscal year with each
+          iteration's file and approval date.</td
+        >
+        <td>
+          <ul>
+            <li>
+              <code class="code-alt">fiscalYear</code> - Only include TAFS iterations for this fiscal
+              year.
+            </li>
+          </ul>
+        </td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/approvers</code></td>
+        <td
+          >Approvers with file counts and most recent approval. Use <code class="code-alt"
+            >approverTitleId</code
+          >
+          with the search endpoint's <code class="code-alt">approver</code> parameter.</td
+        >
         <td></td>
       </tr>
     </tbody>
