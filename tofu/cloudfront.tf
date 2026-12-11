@@ -18,6 +18,13 @@ resource "aws_cloudfront_distribution" "cf_dist" {
       origin_protocol_policy = "http-only"
       origin_ssl_protocols   = ["TLSv1.2"]
     }
+
+    # Required by the ALB listener (alb.tf) so only this distribution, and
+    # so only traffic that passed the WAF, reaches the app.
+    custom_header {
+      name  = "X-Origin-Verify"
+      value = random_password.origin_verify.result
+    }
   }
 
   default_cache_behavior {

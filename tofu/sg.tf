@@ -1,30 +1,24 @@
-resource "aws_security_group" "http" {
-  name        = "http"
-  description = "HTTP traffic"
-  vpc_id      = aws_vpc.app_vpc.id
-
-  ingress {
-    from_port   = 80
-    to_port     = 80
-    protocol    = "TCP"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    "Project" = "apportionments"
-  }
+# AWS-managed list of the IP ranges CloudFront uses to reach origins.
+data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
 }
 
-resource "aws_security_group" "https" {
-  name        = "https"
-  description = "HTTPS traffic"
+# Only CloudFront may reach the load balancer, so all traffic passes through
+# the WAF (rate limits, managed rules). Previously the ALB accepted HTTP and
+# HTTPS from anywhere, which let anyone with its DNS name bypass the WAF.
+# The prefix list counts as ~55 rules against the security group rule quota
+# (default 60), so it gets a group of its own. See also the X-Origin-Verify
+# listener rule in alb.tf, which blocks other CloudFront distributions.
+resource "aws_security_group" "alb_from_cloudfront" {
+  name        = "alb-from-cloudfront"
+  description = "HTTP from CloudFront origin-facing servers only"
   vpc_id      = aws_vpc.app_vpc.id
 
   ingress {
-    from_port   = 443
-    to_port     = 443
-    protocol    = "TCP"
-    cidr_blocks = ["0.0.0.0/0"]
+    from_port       = 80
+    to_port         = 80
+    protocol        = "TCP"
+    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id]
   }
 
   tags = {
