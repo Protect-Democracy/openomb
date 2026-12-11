@@ -73,6 +73,7 @@ The following are environment variables that can be set:
 - `MAILGUN_SEND_KEY` - Api key value to authenticate our email send
   - If you wish to test emails without this, see [docs/EMAILS.md](./EMAILS.md)
 - `APPORTIONMENTS_ADMIN_EMAILS` - Comma-separated list of email addresses granted access to `/admin`
+- `APPORTIONMENTS_MCP_ENABLED` - Set to `true` to enable the beta MCP server at `/mcp` (off by default). See [docs/MCP.md](./MCP.md)
 
 This project uses [@dotenvx/dotenvx](https://dotenvx.com/docs) to parse our `.env` files.
 
