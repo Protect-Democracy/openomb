@@ -1,4 +1,4 @@
-import { sentrySvelteKit } from '@sentry/sveltekit';
+import { sentrySvelteKit } from '@sentry/sveltekit/vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
 import autoprefixer from 'autoprefixer';
@@ -13,15 +13,15 @@ export default defineConfig({
     devtoolsJson(),
 
     // Sentry configuration
-    // Uses v8+ https://docs.sentry.io/platforms/javascript/guides/sveltekit/migration/v7-to-v8/#breaking-sentrysveltekit-changes
+    // v11 moved the plugin to the `/vite` subpath and removed `sourceMapsUploadOptions`
+    // in favor of top-level options.
+    // https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md
     // Must be before sveltkit plugin
     sentrySvelteKit({
-      sourceMapsUploadOptions: {
-        org: 'voteshield',
-        project: 'pd-apportionments-browser',
-        authToken: process.env.SENTRY_AUTH_TOKEN,
-        release: { name: process.env.SENTRY_RELEASE }
-      }
+      org: 'voteshield',
+      project: 'pd-apportionments-browser',
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      release: { name: process.env.SENTRY_RELEASE }
     }),
 
     sveltekit(),

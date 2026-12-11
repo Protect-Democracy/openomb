@@ -27,7 +27,10 @@ export function setupCustomSentry() {
   Sentry.init({
     dsn: env.sentryNodeDsn,
     environment: env.environment,
-    profilesSampleRate: 1,
+    // v11 replaced per-transaction profilesSampleRate with session-based sampling.
+    // 'trace' profiles automatically while a sampled trace is active.
+    profileSessionSampleRate: 1,
+    profileLifecycle: 'trace',
     tracesSampleRate: 1,
     integrations: [nodeProfilingIntegration()]
   });
