@@ -10,7 +10,10 @@ if (env.sentrySvelteDsn) {
     tracesSampleRate: 0.2,
     replaysSessionSampleRate: 0.1,
     replaysOnErrorSampleRate: 1,
-    profilesSampleRate: 0.2,
+    // v11 replaced per-transaction profilesSampleRate with session-based sampling.
+    // 'trace' profiles automatically while a sampled trace is active.
+    profileSessionSampleRate: 0.2,
+    profileLifecycle: 'trace',
     integrations: [Sentry.replayIntegration(), Sentry.browserProfilingIntegration()],
     // Noise from browser extensions and injected scripts, not our code
     ignoreErrors: [

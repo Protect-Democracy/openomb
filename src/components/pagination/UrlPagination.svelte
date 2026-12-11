@@ -80,7 +80,6 @@
 
   // Make url for a specific page
   function getPageUrl(pageNumber: number) {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary URLSearchParams for building a URL string, not reactive state
     const newQuery = new URLSearchParams($url.searchParams.toString());
     newQuery.set(urlPageParam, pageNumber.toString());
     return `${$url.pathname}?${newQuery.toString()}${anchor ? '#' + anchor : ''}`;
