@@ -11,7 +11,12 @@ OpenOMB has an experimental [Model Context Protocol](https://modelcontextprotoco
 - **Write content once.** Explanatory content (e.g. the FAQ in `src/lib/content/faq.ts`) is shared by the website, the API, and the MCP server.
 - **Beta and verifiable.** The beta notice (`src/lib/content/mcp.ts`) is in the server instructions and every tool result, and results always include `webUrl` (OpenOMB page) and `sourceUrl` (OMB's original JSON or PDF, as collected) where available.
 - **Source versus OpenOMB.** OMB's own files sometimes contain odd values. The instructions tell the model to compare against the original (`get_apportionment_source`) before calling something an OpenOMB bug.
-- **Stateless and read-only.** Each POST gets a fresh server instance; there are no sessions or long-lived streams, so it works across multiple containers.
+- **Stateless.** Each POST gets a fresh server instance; there are no sessions or long-lived streams, so it works across multiple containers.
+- **Anonymous and read-only.** For now, the MCP server must never do anything authenticated or change data or settings: no signing in, no subscribing or unsubscribing, no saving searches, no email. This is enforced by:
+  - `authHandle` (`src/lib/server/auth.ts`) skipping Auth.js for `/mcp`, so no session is read or refreshed and no cookies are set.
+  - An ESLint `no-restricted-imports` rule (`eslint.config.js`) that blocks MCP code from importing auth, user, subscription, email, data-loading, and database-write modules.
+  - Every tool declaring `readOnlyHint: true`, checked by the integration test, which also lists the allowed tools explicitly.
+  - The instructions telling assistants what the server can't do and to send users to the website for subscriptions.
 
 ## Files
 
@@ -68,7 +73,7 @@ To remove it from Claude Code afterwards: `claude mcp remove openomb-local`.
 
 ## Adding a tool
 
-1. Find the query function that answers the question (prefer the memoized `m*` version). If an API route has the logic you need, move it into a shared function that both use.
+1. Find the query function that answers the question (prefer the memoized `m*` version). If an API route has the logic you need, move it into a shared function that both use. The tool must only read data (see "Anonymous and read-only" above); set `annotations: { readOnlyHint: true, openWorldHint: false }`.
 2. Add `src/lib/server/mcp/tools/<tool-name>.ts` exporting a `register*` function. Cap any size or page inputs, use `summarizeFile()`/`toolResult()` from `format.ts`, and return `toolError()` for expected problems such as an unknown id.
 3. Register it in `createMcpServer()` in `src/lib/server/mcp/server.ts`, and mention it in the instructions in `src/lib/content/mcp.ts` if the model needs guidance on when to use it.
 4. Add tests to `src/lib/server/mcp/tools/tools.test.ts` (uses `setupTool()` from `tests/helpers/mcp.ts`, with the query module mocked), and update the tool list in `tests/integration/mcp.integration-test.ts`.

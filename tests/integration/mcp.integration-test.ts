@@ -58,6 +58,8 @@ test('mcp - lists tools and answers an FAQ question', async ({ request }) => {
       data: { jsonrpc: '2.0', id: 2, method: 'tools/list' }
     })
   );
+  // An explicit list, so adding a tool means updating this test and checking
+  // it against the anonymous, read-only rule in docs/MCP.md.
   expect(list.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
     'get_apportionment',
     'get_apportionment_source',
@@ -65,6 +67,10 @@ test('mcp - lists tools and answers an FAQ question', async ({ request }) => {
     'recent_apportionments',
     'search_apportionments'
   ]);
+  for (const tool of list.result.tools) {
+    expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
+    expect(tool.annotations?.destructiveHint, tool.name).not.toBe(true);
+  }
 
   const call = await jsonRpcResult(
     await request.post('/mcp', {
@@ -90,6 +96,22 @@ test('mcp - rejects other methods and cross-site origins', async ({ request }) =
     data: { jsonrpc: '2.0', id: 4, method: 'tools/list' }
   });
   expect(crossSite.status()).toBe(403);
+});
+
+test('mcp - ignores sign-in sessions and never sets cookies', async ({ request }) => {
+  // A browser-like request carrying (invalid) Auth.js session cookies.  On
+  // other routes Auth.js would read the session and clear or refresh these
+  // cookies; /mcp must skip auth entirely.
+  const response = await request.post('/mcp', {
+    headers: {
+      ...headers,
+      cookie: 'authjs.session-token=not-a-session; __Secure-authjs.session-token=not-a-session'
+    },
+    data: { jsonrpc: '2.0', id: 20, method: 'tools/list' }
+  });
+
+  expect(response.status()).toBe(200);
+  expect(response.headers()['set-cookie']).toBeUndefined();
 });
 
 test('faq api - finds an FAQ by id', async ({ request }) => {

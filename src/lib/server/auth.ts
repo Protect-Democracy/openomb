@@ -39,6 +39,14 @@ const { handle, signIn, signOut } = SvelteKitAuth({
 // Replace the auth handle function so that we can handle
 //  email validation requests and prevent them using up access codes
 const authHandle: Handle = async (props) => {
+  // The MCP server (/mcp) is anonymous by design: it must never sign anyone in,
+  // read a session, or set cookies.  Skipping Auth.js entirely also stops a
+  // stray session cookie from extending that session (a database write).
+  if (props.event.url.pathname === '/mcp') {
+    props.event.locals.auth = async () => null;
+    return await props.resolve(props.event);
+  }
+
   // If it is an email client verification request, bypass authentication handle
   // (an email client will not have visited the site before, so should not have this cookie in their headers)
   // Note: this will require the user to request the email and open the link within the same browser

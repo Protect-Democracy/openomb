@@ -61,6 +61,57 @@ export default defineConfig([
     }
   },
   {
+    // The MCP server is anonymous and read-only (see docs/MCP.md): it must not
+    // sign anyone in, manage subscriptions, send email, or change any data.
+    // Block the modules that do those things so a new tool can't reach them.
+    files: ['src/lib/server/mcp/**/*.ts', 'src/routes/mcp/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '$db/connection',
+              message:
+                'MCP code reads data through query functions in $queries/*, not the database directly.'
+            },
+            {
+              name: '$queries/search',
+              importNames: ['saveUserSearch', 'removeUserSearches'],
+              message: 'The MCP server is read-only and must not change saved searches.'
+            },
+            {
+              name: '$queries/line-types',
+              importNames: ['loadDefaultLineTypes'],
+              message: 'The MCP server is read-only and must not change data.'
+            }
+          ],
+          patterns: [
+            {
+              group: [
+                '@auth/*',
+                '$server/auth*',
+                '$lib/server/auth*',
+                '$lib/users',
+                '$queries/users',
+                '$queries/subscriptions',
+                '$server/subscriptions',
+                '$lib/server/subscriptions',
+                '$server/email/*',
+                '$lib/server/email/*',
+                '$server/load-file',
+                '$lib/server/load-file'
+              ],
+              message:
+                'The MCP server is anonymous and read-only: no auth, users, subscriptions, email, or data loading.'
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     ignores: [
       '**/.DS_Store',
       'node_modules/*',

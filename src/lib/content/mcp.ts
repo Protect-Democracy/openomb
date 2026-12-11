@@ -30,6 +30,8 @@ export const mcpInstructions = [
   "- Use search_apportionments to find apportionments by keyword, account, TAFS, agency/bureau, fiscal year, approval date range, line number, or footnote number; recent_apportionments for the latest approvals; get_apportionment for one file's TAFS and footnotes; get_apportionment_source for OMB's original data for a file.",
   '- If a question cannot be answered with these tools, say so plainly rather than guessing.',
   '',
+  `What this server cannot do: it is anonymous and read-only. It cannot sign anyone in, create or change accounts, subscribe or unsubscribe anyone from email alerts, save searches, or change any data or settings. Never ask the user for an email address, password, or sign-in link for ${siteName}. If the user wants email alerts or to manage subscriptions, link them to the relevant page on ${siteName} (for example the webUrl of an apportionment, account, or agency) to do it themselves.`,
+  '',
   'Checking suspected data problems:',
   `- ${siteName} parses OMB's original files, and OMB's files themselves sometimes contain odd or inconsistent values (for example repeated text in line descriptions, or missing amounts). Before describing anything as an ${siteName} bug or error, call get_apportionment_source to compare with OMB's original data (or fetch the file's sourceUrl directly if you can).`,
   `- If the oddity is also in the source, say it comes from OMB's source data, not ${siteName}. Only if the source differs from what ${siteName} shows is it likely an ${siteName} processing problem; suggest the user report it to ${contactEmail} with the file's webUrl.`,
