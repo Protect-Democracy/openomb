@@ -101,7 +101,7 @@
     "@playwright/test": "^1.65.1",
     "@sentry/rollup-plugin": "^11.21.0",
     "@sveltejs/adapter-node": "^5.5.8",
-    "@sveltejs/kit": "^2.70.4",
+    "@sveltejs/kit": "^3.5.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@testcontainers/postgresql": "^12.2.2",
     "@thednp/dommatrix": "^3.1.4",
