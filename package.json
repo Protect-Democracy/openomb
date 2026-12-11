@@ -68,6 +68,7 @@
     "@dotenvx/dotenvx": "^2.36.0",
     "@fontsource/domine": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "@sentry/browser": "^10.74.0",
     "@sentry/node": "^10.74.0",
     "@sentry/profiling-node": "^10.76.2",
@@ -92,7 +93,8 @@
     "pg": "^8.23.1",
     "reduce-css-calc": "^2.1.8",
     "svelte": "^5.57.2",
-    "unzipper": "^0.12.5"
+    "unzipper": "^0.12.5",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@csstools/postcss-is-pseudo-class": "^6.0.3",

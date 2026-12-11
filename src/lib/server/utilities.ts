@@ -77,6 +77,9 @@ type ApportionmentEnvironment = {
 
   // Admin section access
   adminEmails: string[];
+
+  // MCP server (beta) feature flag
+  mcpEnabled: boolean;
 };
 
 // Export package.json
@@ -169,7 +172,11 @@ function environmentVariables(): ApportionmentEnvironment {
     adminEmails: (process.env['APPORTIONMENTS_ADMIN_EMAILS'] || '')
       .split(',')
       .map((email) => email.trim().toLowerCase())
-      .filter(Boolean)
+      .filter(Boolean),
+
+    // MCP server (beta) at /mcp.  Off unless explicitly enabled so that the
+    // endpoint is not exposed in production before it is ready.
+    mcpEnabled: parseBoolean(process.env['APPORTIONMENTS_MCP_ENABLED']) === true
   };
 }
 

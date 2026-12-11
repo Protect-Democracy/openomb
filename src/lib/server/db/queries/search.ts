@@ -836,6 +836,32 @@ export type FileSearchPagedResult = Awaited<ReturnType<typeof fileSearchPaged>>;
 export const mFileSearchPaged = memoizeDataAsync(fileSearchPaged);
 
 /**
+ * One page of file search results with paging details, using the memoized
+ * count and page queries.  Shared by the files search API and the MCP server
+ * so both page and count results the same way.
+ *
+ * @param criterion - Parsed search criterion (see `parseCriterion`).
+ * @param paging.page - 1-based page number.
+ * @param paging.size - Page size (callers are responsible for capping it).
+ * @param paging.sort - Optional sort key, e.g. `approved_asc`.
+ */
+export async function fileSearchWithPaging(
+  criterion: SavedSearchCriterion,
+  { page, size, sort }: { page: number; size: number; sort?: string }
+) {
+  const offset = (page - 1) * size;
+  const [count, files] = await Promise.all([
+    mFileSearchFullCount(criterion),
+    mFileSearchPaged({ ...criterion, offset, limit: size, sort })
+  ]);
+
+  return {
+    paging: { page, offset, pages: Math.ceil(count / size), size, count: count || 0 },
+    files
+  };
+}
+
+/**
  * Save a search for the specified user
  * (Currently used only by subscriptions)
  */

@@ -501,6 +501,7 @@ export const fileCountByMonthByYear = async function (filters?: {
 };
 
 // Memoized
+export const mFileDetails = memoizeDataAsync(fileDetails);
 export const mFileStats = memoizeDataAsync(fileStats);
 export const mAllFiles = memoizeDataAsync(allFiles);
 export const mFilesWithoutTafs = memoizeDataAsync(filesWithoutTafs);
