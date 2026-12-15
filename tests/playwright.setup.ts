@@ -54,6 +54,7 @@ async function globalSetup(config: FullConfig) {
   process.env.APPORTIONMENTS_EMAIL_SMTP_USER = 'test';
   process.env.APPORTIONMENTS_EMAIL_SMTP_PASSWORD = 'test';
   process.env.APPORTIONMENTS_ADMIN_EMAILS = 'admin-test@example.com';
+  process.env.APPORTIONMENTS_MCP_ENABLED = 'true';
 
   // Build the application
   console.log('Building Web Server...');

@@ -30,3 +30,14 @@ data "aws_secretsmanager_secret" "admin_config" {
 data "aws_secretsmanager_secret_version" "admin_config" {
   secret_id = data.aws_secretsmanager_secret.admin_config.id
 }
+
+# For the optional APPORTIONMENTS_MCP_TOKEN, which limits the MCP server (/mcp)
+# to people with the token during internal testing.  The secret must exist;
+# use {} for no token.
+data "aws_secretsmanager_secret" "mcp_config" {
+  arn = "arn:aws:secretsmanager:${var.region}:${data.aws_caller_identity.current.account_id}:secret:mcp_config"
+}
+
+data "aws_secretsmanager_secret_version" "mcp_config" {
+  secret_id = data.aws_secretsmanager_secret.mcp_config.id
+}

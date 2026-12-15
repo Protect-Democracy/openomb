@@ -3,12 +3,13 @@
  */
 
 // Dependencies
-import { eq, and, countDistinct, max, count, avg } from 'drizzle-orm';
+import { eq, and, countDistinct, max, min, count, avg, isNotNull, sql } from 'drizzle-orm';
 import { db } from '$db/connection';
 import { files } from '$schema/files';
 import { tafs } from '$schema/tafs';
 import { mBureauDetails } from './agencies';
 import { memoizeDataAsync } from '$server/cache';
+import { findNewAccounts } from '$lib/accounts';
 
 /**
  * TAFS statistics
@@ -148,6 +149,7 @@ export const tafsByAccount = async function (
   return await db
     .select({
       tafsId: tafs.tafsId,
+      tafsFormattedId: tafs.tafsFormattedId,
       cgacAgency: tafs.cgacAgency,
       cgacAcct: tafs.cgacAcct,
       allocationAgencyCode: tafs.allocationAgencyCode,
@@ -171,6 +173,47 @@ export const tafsByAccount = async function (
     )
     .orderBy(tafs.tafsId, tafs.fiscalYear, tafs.iteration);
 };
+export type TafsByAccountResult = Awaited<ReturnType<typeof tafsByAccount>>;
+
+/**
+ * When each account was first and last approved, across all of its TAFS and
+ * files.  Used to find accounts that are new to the data (`findNewAccounts()`
+ * in `$lib/accounts`).
+ *
+ * Uses the files' approval dates, not `tafs.createdAt`, which is reset whenever
+ * a file is reloaded.  Files without an approval date (spend plans) are left
+ * out.  `treasuryAccountIds` are the Treasury account codes (`tafs.accountId`)
+ * seen for the account, used to spot accounts that were renamed or moved.
+ */
+export const accountsFirstApproved = async function () {
+  return db
+    .select({
+      budgetAgencyTitle: max(tafs.budgetAgencyTitle),
+      budgetAgencyTitleId: tafs.budgetAgencyTitleId,
+      budgetBureauTitle: max(tafs.budgetBureauTitle),
+      budgetBureauTitleId: tafs.budgetBureauTitleId,
+      accountTitle: max(tafs.accountTitle),
+      accountTitleId: tafs.accountTitleId,
+      treasuryAccountIds: sql<string[]>`array_agg(distinct ${tafs.accountId})`,
+      firstApproved: min(files.approvalTimestamp),
+      lastApproved: max(files.approvalTimestamp),
+      // The earliest approved file, ties broken by id so the result is stable
+      firstFileId: sql<string>`(array_agg(${files.fileId} order by ${files.approvalTimestamp}, ${files.fileId}))[1]`,
+      fileCount: countDistinct(files.fileId)
+    })
+    .from(tafs)
+    .innerJoin(files, eq(tafs.fileId, files.fileId))
+    .where(
+      and(
+        isNotNull(files.approvalTimestamp),
+        isNotNull(tafs.budgetAgencyTitleId),
+        isNotNull(tafs.budgetBureauTitleId),
+        isNotNull(tafs.accountTitleId)
+      )
+    )
+    .groupBy(tafs.budgetAgencyTitleId, tafs.budgetBureauTitleId, tafs.accountTitleId);
+};
+export type AccountsFirstApprovedResult = Awaited<ReturnType<typeof accountsFirstApproved>>;
 
 // Memoized
 export const mAccounts = memoizeDataAsync(accounts);
@@ -178,3 +221,17 @@ export const mTafsStats = memoizeDataAsync(tafsStats);
 export const mAccountDetails = memoizeDataAsync(accountDetails);
 export const mAccountsByBureau = memoizeDataAsync(accountsByBureau);
 export const mTafsByAccount = memoizeDataAsync(tafsByAccount);
+export const mAccountsFirstApproved = memoizeDataAsync(accountsFirstApproved);
+
+/**
+ * Accounts first approved on or after a date (see `findNewAccounts()`).
+ * Shared by `/api/v1/accounts/new` and the MCP `find_new_accounts` tool.
+ *
+ * Filters in memory over the cached `mAccountsFirstApproved()` result, so every
+ * date and agency reuses one query; it is one row per account.
+ *
+ * @param options - Same options as `findNewAccounts()`.
+ */
+export const newAccounts = async function (options: Parameters<typeof findNewAccounts>[1]) {
+  return findNewAccounts(await mAccountsFirstApproved(), options);
+};

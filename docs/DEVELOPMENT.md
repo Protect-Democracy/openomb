@@ -50,6 +50,10 @@ See [docs/CODING_STYLES_LINTING.md](./CODING_STYLES_LINTING.md).
 
 See [docs/TESTING.md](./TESTING.md).
 
+### MCP server (beta)
+
+See [docs/MCP.md](./MCP.md) for the AI assistant (MCP) endpoint and how to try it locally.
+
 ## Local development server
 
 To start a development server and open web browser:

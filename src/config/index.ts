@@ -23,6 +23,7 @@ export const collectionHour = 2;
 export const collectionMinute = 0;
 export const collectionTimezone = 'America/New_York';
 export const cacheRevalidateSeconds = 60 * 3;
+
 export const socialOgImgWidth = 1600;
 export const socialOgImgHeight = 900;
 export const socialTwitterCard = 'summary_large_image';

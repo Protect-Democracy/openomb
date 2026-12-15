@@ -261,23 +261,50 @@ resource "aws_wafv2_web_acl" "cloudfront" {
           }
         }
 
-        # Exclude Sentry's uptime monitoring bot from bot control inspection
+        # Exclude from bot control inspection:
+        # - Sentry's uptime monitoring bot.
+        # - The MCP server (/mcp), whose clients are by design AI assistants
+        #   and scripts; categories like CategoryAI would block exactly the
+        #   clients it exists for. It has its own rate rule instead.
         scope_down_statement {
-          not_statement {
+          and_statement {
             statement {
-              byte_match_statement {
-                search_string         = "SentryUptimeBot"
-                positional_constraint = "CONTAINS"
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "SentryUptimeBot"
+                    positional_constraint = "CONTAINS"
 
-                field_to_match {
-                  single_header {
-                    name = "user-agent"
+                    field_to_match {
+                      single_header {
+                        name = "user-agent"
+                      }
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
                   }
                 }
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "/mcp"
+                    positional_constraint = "STARTS_WITH"
 
-                text_transformation {
-                  priority = 0
-                  type     = "NONE"
+                    field_to_match {
+                      uri_path {}
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
                 }
               }
             }
@@ -293,13 +320,37 @@ resource "aws_wafv2_web_acl" "cloudfront" {
     }
   }
 
-  # Priority 6: Block non-US traffic above 150 req/5min
+  # Rate limiting notes (priorities 6-10):
+  # - This WAF is the only rate limiting for the site; the app has none. The
+  #   ALB only accepts requests from this CloudFront distribution (sg.tf,
+  #   alb.tf), so these limits can't be bypassed.
+  # - Rate rules return 429 with Retry-After (custom response below) so
+  #   scripts and AI assistants know to back off. Retry-After matches the
+  #   rule's evaluation window, which is how long a block can last.
+  # - /mcp is excluded from the geo rules and has its own rule (priority 9).
+  # - /api/ is excluded from the CAPTCHA rule: programmatic clients can't
+  #   solve a CAPTCHA, so they get the 429 block instead.
+  # - Rate rules count by IP only. Rules with several keys (e.g. IP plus
+  #   User-Agent) skip requests missing any key, so a client could avoid the
+  #   limit by leaving out a header.
+
+  # Priority 6: Block non-US traffic above 150 req/5min (except /mcp)
   rule {
     name     = "non-us-rate-limit-block"
     priority = 6
 
     action {
-      block {}
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "rate-limited"
+
+          response_header {
+            name  = "Retry-After"
+            value = "300"
+          }
+        }
+      }
     }
 
     statement {
@@ -308,10 +359,33 @@ resource "aws_wafv2_web_acl" "cloudfront" {
         aggregate_key_type = "IP"
 
         scope_down_statement {
-          not_statement {
+          and_statement {
             statement {
-              geo_match_statement {
-                country_codes = ["US"]
+              not_statement {
+                statement {
+                  geo_match_statement {
+                    country_codes = ["US"]
+                  }
+                }
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "/mcp"
+                    positional_constraint = "STARTS_WITH"
+
+                    field_to_match {
+                      uri_path {}
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
               }
             }
           }
@@ -326,7 +400,8 @@ resource "aws_wafv2_web_acl" "cloudfront" {
     }
   }
 
-  # Priority 7: CAPTCHA non-US traffic above 100 req/5min
+  # Priority 7: CAPTCHA non-US traffic above 100 req/5min (pages only; not
+  # /api/ or /mcp, whose clients can't solve a CAPTCHA)
   rule {
     name     = "non-us-rate-limit-captcha"
     priority = 7
@@ -341,10 +416,52 @@ resource "aws_wafv2_web_acl" "cloudfront" {
         aggregate_key_type = "IP"
 
         scope_down_statement {
-          not_statement {
+          and_statement {
             statement {
-              geo_match_statement {
-                country_codes = ["US"]
+              not_statement {
+                statement {
+                  geo_match_statement {
+                    country_codes = ["US"]
+                  }
+                }
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "/api/"
+                    positional_constraint = "STARTS_WITH"
+
+                    field_to_match {
+                      uri_path {}
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "/mcp"
+                    positional_constraint = "STARTS_WITH"
+
+                    field_to_match {
+                      uri_path {}
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
               }
             }
           }
@@ -359,13 +476,23 @@ resource "aws_wafv2_web_acl" "cloudfront" {
     }
   }
 
-  # Priority 8: Block US traffic above 1000 req/5min
+  # Priority 8: Block US traffic above 1000 req/5min (except /mcp)
   rule {
     name     = "us-rate-limit-block"
     priority = 8
 
     action {
-      block {}
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "rate-limited"
+
+          response_header {
+            name  = "Retry-After"
+            value = "300"
+          }
+        }
+      }
     }
 
     statement {
@@ -374,8 +501,31 @@ resource "aws_wafv2_web_acl" "cloudfront" {
         aggregate_key_type = "IP"
 
         scope_down_statement {
-          geo_match_statement {
-            country_codes = ["US"]
+          and_statement {
+            statement {
+              geo_match_statement {
+                country_codes = ["US"]
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "/mcp"
+                    positional_constraint = "STARTS_WITH"
+
+                    field_to_match {
+                      uri_path {}
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -386,6 +536,147 @@ resource "aws_wafv2_web_acl" "cloudfront" {
       metric_name                = "apportionments-us-rate-block"
       sampled_requests_enabled   = true
     }
+  }
+
+  # Priority 9: MCP server (/mcp), any country, above 100 req/min. A typical
+  # assistant conversation makes a handful of calls. Hosted assistants (e.g.
+  # Claude.ai connectors) send many users' requests from a few shared IPs,
+  # so watch the count metric and raise this if legitimate use hits it.
+  rule {
+    name     = "mcp-rate-limit-block"
+    priority = 9
+
+    action {
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "rate-limited"
+
+          response_header {
+            name  = "Retry-After"
+            value = "60"
+          }
+        }
+      }
+    }
+
+    statement {
+      rate_based_statement {
+        limit                 = 100
+        evaluation_window_sec = 60
+        aggregate_key_type    = "IP"
+
+        scope_down_statement {
+          byte_match_statement {
+            search_string         = "/mcp"
+            positional_constraint = "STARTS_WITH"
+
+            field_to_match {
+              uri_path {}
+            }
+
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "apportionments-mcp-rate-block"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Priority 10: Public data API (/api/v1/), any country, above 300 req/5min
+  # (1 req/sec sustained). Data changes once a day, so scripts should cache.
+  # Excludes routes the site's own pages call from the browser (user and
+  # subscription status, the external link checker, which runs once per
+  # external link on a page) and the health check; the geo rules above
+  # still cover those.
+  rule {
+    name     = "api-rate-limit-block"
+    priority = 10
+
+    action {
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "rate-limited"
+
+          response_header {
+            name  = "Retry-After"
+            value = "300"
+          }
+        }
+      }
+    }
+
+    statement {
+      rate_based_statement {
+        limit              = 300
+        aggregate_key_type = "IP"
+
+        scope_down_statement {
+          and_statement {
+            statement {
+              byte_match_statement {
+                search_string         = "/api/v1/"
+                positional_constraint = "STARTS_WITH"
+
+                field_to_match {
+                  uri_path {}
+                }
+
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  regex_pattern_set_reference_statement {
+                    arn = aws_wafv2_regex_pattern_set.api_site_paths.arn
+
+                    field_to_match {
+                      uri_path {}
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "apportionments-api-rate-block"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # JSON body for rate-limit blocks, in the API's error format
+  # (.claude/rules/API.md) so scripts can parse it.
+  custom_response_body {
+    key          = "rate-limited"
+    content_type = "APPLICATION_JSON"
+    content = jsonencode({
+      error   = true
+      status  = 429
+      message = "Too many requests. OpenOMB data only changes once a day, so please cache results and slow down. Retry after the number of seconds in the Retry-After header."
+    })
   }
 
   # CAPTCHA configuration
@@ -433,6 +724,36 @@ resource "aws_wafv2_regex_pattern_set" "recon_paths" {
 
   # Web shells
   regular_expression { regex_string = "/(shell|cmd|eval-stdin)\\.php" }
+
+  tags = {}
+}
+
+###########################
+# Site-internal API paths
+###########################
+
+# API routes the site's own pages call from the browser (not public data
+# endpoints), so they are excluded from the api-rate-limit-block rule above to
+# avoid limiting normal browsing. The geo rate rules still cover them. Add a
+# regular_expression block here if a page starts calling another API route.
+resource "aws_wafv2_regex_pattern_set" "api_site_paths" {
+  name        = "apportionments-api-site-paths"
+  description = "API routes called by the site's own pages"
+  scope       = "CLOUDFRONT"
+  provider    = aws.us_east
+
+  # Signed-in user and subscription status (src/lib/users.ts)
+  regular_expression { regex_string = "^/api/v1/user(/|$)" }
+
+  # External link checker, called once per external link on a page
+  # (src/components/links/ExternalLink.svelte)
+  regular_expression { regex_string = "^/api/v1/url-checker$" }
+
+  # Letter PDF preview iframe on file pages
+  regular_expression { regex_string = "^/api/v1/letter-apportionment-preview$" }
+
+  # Health check (uptime monitors)
+  regular_expression { regex_string = "^/api/v1/health$" }
 
   tags = {}
 }

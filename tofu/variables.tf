@@ -48,6 +48,12 @@ variable "node_env" {
   default     = "production"
 }
 
+variable "mcp_enabled" {
+  description = "Enable the beta MCP server at /mcp (APPORTIONMENTS_MCP_ENABLED). Its optional access token is in the mcp_config secret."
+  type        = bool
+  default     = false
+}
+
 variable "cloudfront_logs_bucket_name" {
   description = "Bucket name for cloudfront logs"
   type        = string
