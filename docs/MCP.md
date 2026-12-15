@@ -32,23 +32,25 @@ src/lib/content/faq.ts             # FAQ content (also used by /faq and /api/v1/
 src/lib/server/data-status.ts      # Data freshness and counts (also used by /api/v1/status)
 src/lib/accounts.ts                # groupTafsByAccount() and findNewAccounts() (also used by the account API routes)
 src/lib/approvals.ts               # monthlyApprovalCounts() (also used by /api/v1/files/counts)
+src/lib/iterations.ts              # Comparing a TAFS with its previous iteration (also used by the file page and /api/v1/files/[fileId]/changes)
 ```
 
 ## Tools
 
-| Tool                       | Data                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `get_faq`                  | `findFaqs()` in `$lib/content/faq` (same content as `/faq` and `/api/v1/faq`)                                      |
-| `search_apportionments`    | `fileSearchWithPaging()` (same as `/api/v1/files/search`)                                                          |
-| `recent_apportionments`    | `mRecentlyApprovedWithTafs()`                                                                                      |
-| `get_apportionment`        | `mFileDetails()` (same data as the file page)                                                                      |
-| `get_apportionment_source` | `fileRecord()`: OpenOMB's stored copy of OMB's original JSON, or text extracted from PDFs                          |
-| `get_data_status`          | `dataStatus()` in `$server/data-status` (same as `/api/v1/status`)                                                 |
-| `browse_agencies`          | `mAgencies()`, `mBureausByAgency()`, `mAccountsByBureau()` (same as `/api/v1/agencies/...`)                        |
-| `get_account`              | `mAccountDetails()` + `mTafsByAccount()`, grouped by `groupTafsByAccount()`                                        |
-| `list_approvers`           | `mApprovers()` (same as `/api/v1/approvers`); ids feed the search `approver` filter                                |
-| `find_new_accounts`        | `newAccounts()` in `$queries/tafs` (same as `/api/v1/accounts/new`)                                                |
-| `count_approvals`          | `approvalCountsByMonth()` in `$queries/files` (same as `/api/v1/files/counts`; uses the site charts' cached query) |
+| Tool                        | Data                                                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_faq`                   | `findFaqs()` in `$lib/content/faq` (same content as `/faq` and `/api/v1/faq`)                                                         |
+| `search_apportionments`     | `fileSearchWithPaging()` (same as `/api/v1/files/search`)                                                                             |
+| `recent_apportionments`     | `mRecentlyApprovedWithTafs()`                                                                                                         |
+| `get_apportionment`         | `mFileDetails()` (same data as the file page)                                                                                         |
+| `get_apportionment_changes` | `iterationChanges()` in `$queries/files` (same as `/api/v1/files/[fileId]/changes`; same comparison as the file page's change column) |
+| `get_apportionment_source`  | `fileRecord()`: OpenOMB's stored copy of OMB's original JSON, or text extracted from PDFs                                             |
+| `get_data_status`           | `dataStatus()` in `$server/data-status` (same as `/api/v1/status`)                                                                    |
+| `browse_agencies`           | `mAgencies()`, `mBureausByAgency()`, `mAccountsByBureau()` (same as `/api/v1/agencies/...`)                                           |
+| `get_account`               | `mAccountDetails()` + `mTafsByAccount()`, grouped by `groupTafsByAccount()`                                                           |
+| `list_approvers`            | `mApprovers()` (same as `/api/v1/approvers`); ids feed the search `approver` filter                                                   |
+| `find_new_accounts`         | `newAccounts()` in `$queries/tafs` (same as `/api/v1/accounts/new`)                                                                   |
+| `count_approvals`           | `approvalCountsByMonth()` in `$queries/files` (same as `/api/v1/files/counts`; uses the site charts' cached query)                    |
 
 ## Rate limiting
 
@@ -81,18 +83,20 @@ Data changes at most once a day, so results can be reused until the next collect
 
 Each new tool has an integration test phrased around its example question in `tests/integration/mcp.integration-test.ts`.
 
-| Question                                                             | Tool(s)                                    |
-| -------------------------------------------------------------------- | ------------------------------------------ |
-| What is an apportionment?                                            | `get_faq`                                  |
-| What did OMB approve most recently?                                  | `recent_apportionments`                    |
-| Find FY2026 apportionments with footnotes about funds on hold.       | `search_apportionments`                    |
-| Tell me about apportionment file 11567566.                           | `get_apportionment`                        |
-| Is OpenOMB's data up to date?                                        | `get_data_status`                          |
-| What bureaus and accounts does DHS have?                             | `browse_agencies`                          |
-| When was FEMA's Disaster Relief Fund first apportioned?              | `browse_agencies` → `get_account`          |
-| Which apportionments did a specific approver sign this year?         | `list_approvers` → `search_apportionments` |
-| What new accounts have been apportioned since October? For DHS?      | `find_new_accounts`                        |
-| How many apportionments did OMB approve for USDA each month in 2025? | `browse_agencies` → `count_approvals`      |
+| Question                                                                 | Tool(s)                                                                                              |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| What is an apportionment?                                                | `get_faq`                                                                                            |
+| What did OMB approve most recently?                                      | `recent_apportionments`                                                                              |
+| Find FY2026 apportionments with footnotes about funds on hold.           | `search_apportionments`                                                                              |
+| Tell me about apportionment file 11567566.                               | `get_apportionment`                                                                                  |
+| Is OpenOMB's data up to date?                                            | `get_data_status`                                                                                    |
+| What bureaus and accounts does DHS have?                                 | `browse_agencies`                                                                                    |
+| When was FEMA's Disaster Relief Fund first apportioned?                  | `browse_agencies` → `get_account`                                                                    |
+| Which apportionments did a specific approver sign this year?             | `list_approvers` → `search_apportionments`                                                           |
+| What new accounts have been apportioned since October? For DHS?          | `find_new_accounts`                                                                                  |
+| How many apportionments did OMB approve for USDA each month in 2025?     | `browse_agencies` → `count_approvals`                                                                |
+| What changed in this apportionment compared with the previous iteration? | `get_apportionment_changes`                                                                          |
+| How have the footnotes on this apportionment been adjusted?              | `get_apportionment_changes` (`include: ["footnotes"]`), then stepping back through `previous.fileId` |
 
 ## Trying it locally
 

@@ -1,5 +1,5 @@
 import { expect, test, describe } from 'vitest';
-import { secondsToZonedTime, parsePageIndex, parsePageSize } from './utilities';
+import { secondsToZonedTime, parsePageIndex, parsePageSize, parseInclude } from './utilities';
 
 // All dates use explicit UTC offsets so results don't depend on the machine's timezone.
 const hours = (h: number, m: number = 0) => h * 60 * 60 + m * 60;
@@ -81,5 +81,23 @@ describe('parsePageSize()', () => {
     expect(parsePageSize('-10', 50, 100)).toEqual(50);
     expect(parsePageSize('abc', 50, 100)).toEqual(50);
     expect(parsePageSize(null, 50, 100)).toEqual(50);
+  });
+});
+
+describe('parseInclude()', () => {
+  const allowed = ['tafs', 'lines', 'footnotes'] as const;
+
+  test('returns every value when missing, empty, or "all"', () => {
+    expect(parseInclude(null, allowed)).toEqual(['tafs', 'lines', 'footnotes']);
+    expect(parseInclude(' ', allowed)).toEqual(['tafs', 'lines', 'footnotes']);
+    expect(parseInclude('lines,all', allowed)).toEqual(['tafs', 'lines', 'footnotes']);
+  });
+
+  test('returns the listed values, trimmed and without repeats', () => {
+    expect(parseInclude('lines, footnotes,lines', allowed)).toEqual(['lines', 'footnotes']);
+  });
+
+  test('returns null for values that are not allowed', () => {
+    expect(parseInclude('lines,everything', allowed)).toBeNull();
   });
 });

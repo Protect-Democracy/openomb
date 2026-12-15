@@ -16,6 +16,7 @@ import { registerSearchApportionments } from './tools/search-apportionments';
 import { registerRecentApportionments } from './tools/recent-apportionments';
 import { registerGetApportionment } from './tools/get-apportionment';
 import { registerGetApportionmentSource } from './tools/get-apportionment-source';
+import { registerGetApportionmentChanges } from './tools/get-apportionment-changes';
 import { registerGetDataStatus } from './tools/get-data-status';
 import { registerBrowseAgencies } from './tools/browse-agencies';
 import { registerGetAccount } from './tools/get-account';
@@ -59,6 +60,7 @@ export function createMcpServer({ siteOrigin }: { siteOrigin: string }): McpServ
   registerSearchApportionments(server, context);
   registerRecentApportionments(server, context);
   registerGetApportionment(server, context);
+  registerGetApportionmentChanges(server, context);
   registerGetApportionmentSource(server, context);
 
   return server;

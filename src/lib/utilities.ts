@@ -2,6 +2,7 @@
  * General utilities that should run fine on server or client.
  */
 
+import { uniq } from 'lodash-es';
 import { DateTime } from 'luxon';
 import { collectionHour, collectionMinute, collectionTimezone } from '$config';
 import { apportionmentTypeSpendPlan } from '$config/files';
@@ -186,4 +187,27 @@ export async function parseRequestData(request: Request): Promise<Record<string,
   }
 
   return null;
+}
+
+/**
+ * Parse a comma-separated `include` URL search param, e.g. `tafs,footnotes`.
+ *
+ * @param value - The param value.  Missing, empty, or `all` means every value.
+ * @param allowed - The values that may be included.
+ * @returns The included values, or null if any value is not allowed.
+ */
+export function parseInclude<TValue extends string>(
+  value: string | null,
+  allowed: readonly TValue[]
+): TValue[] | null {
+  const values = (value ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (!values.length || values.includes('all')) {
+    return [...allowed];
+  }
+  return values.every((v): v is TValue => (allowed as readonly string[]).includes(v))
+    ? uniq(values)
+    : null;
 }

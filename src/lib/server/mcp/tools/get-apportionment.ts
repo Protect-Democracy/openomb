@@ -13,6 +13,9 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { McpToolContext } from '../server';
 import type { FileDetailsTafs } from '$queries/files';
 
+// Parts of a file that can be included, as in the API's `include` parameter
+const fileParts = ['tafs', 'lines', 'footnotes'] as const;
+
 /**
  * Compact TAFS (account schedule) details.  Line amounts are only included
  * when asked for, since they are the bulk of a file's data.
@@ -64,36 +67,45 @@ export function registerGetApportionment(server: McpServer, { siteOrigin }: McpT
     {
       title: 'Get apportionment',
       description:
-        'Details for one apportionment file: approval info, each TAFS (account schedule) with its iteration and links to other iterations in the same fiscal year, and all footnotes. Set includeLines only when line-level dollar amounts are needed.',
+        'Details for one apportionment file: approval info, each TAFS (account schedule) with its iteration and links to other iterations in the same fiscal year, and all footnotes. Add "lines" to include only when line-level dollar amounts are needed. To see what changed from the previous iteration, use get_apportionment_changes instead.',
       inputSchema: z.object({
         fileId: fileIdSchema,
-        includeLines: z
-          .boolean()
-          .optional()
-          .describe('Include line numbers, descriptions, and approved dollar amounts.')
+        include: z
+          .array(z.enum(fileParts))
+          .max(fileParts.length)
+          .default(['tafs', 'footnotes'])
+          .describe(
+            'Parts to include besides the file summary: "tafs" (each account schedule and its iterations), "lines" (line numbers, descriptions, and approved dollar amounts; includes tafs), "footnotes". Use [] for the summary only.'
+          )
       })
     },
-    async ({ fileId, includeLines }) => {
+    async ({ fileId, include }) => {
       const file = await mFileDetails(fileId);
       if (!file) {
         return toolError(`No apportionment file found with id "${fileId}".`);
       }
 
-      // Accounts are covered in full by `tafs` below
-      const summary = omit(summarizeFile(file, siteOrigin), 'accounts');
+      // Accounts are covered in full by `tafs` when it is included
+      const withTafs = include.includes('tafs') || include.includes('lines');
+      const fileSummary = summarizeFile(file, siteOrigin);
+      const summary = withTafs ? omit(fileSummary, 'accounts') : fileSummary;
       return {
         summary: `Apportionment file ${file.fileId}: ${summary.title ?? 'untitled'}.`,
         data: {
           file: {
             ...summary,
             fundsProvidedBy: file.fundsProvidedByParsed,
-            tafs: file.tafs.map((t) =>
-              summarizeTafs(t, siteOrigin, file.fileId, includeLines === true)
-            ),
-            footnotes: file.footnotes.map((f) => ({
-              footnoteNumber: f.footnoteNumber,
-              text: f.footnoteText ?? ''
-            }))
+            ...(withTafs && {
+              tafs: file.tafs.map((t) =>
+                summarizeTafs(t, siteOrigin, file.fileId, include.includes('lines'))
+              )
+            }),
+            ...(include.includes('footnotes') && {
+              footnotes: file.footnotes.map((f) => ({
+                footnoteNumber: f.footnoteNumber,
+                text: f.footnoteText ?? ''
+              }))
+            })
           }
         }
       };

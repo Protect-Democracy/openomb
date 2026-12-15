@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { mcpBetaNotice } from '$lib/content/mcp';
+import { and, eq, lt, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db } from '$db/connection';
+import { tafs } from '$schema/tafs';
 
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 
@@ -85,6 +89,7 @@ test('mcp - lists tools and answers an FAQ question', async ({ request }) => {
     'find_new_accounts',
     'get_account',
     'get_apportionment',
+    'get_apportionment_changes',
     'get_apportionment_source',
     'get_data_status',
     'get_faq',
@@ -332,4 +337,93 @@ test('file counts api - counts approvals by month and validates parameters', asy
 
   expect((await request.get('/api/v1/files/counts?startDate=2025-13-01')).status()).toBe(400);
   expect((await request.get('/api/v1/files/counts?bureauId=some-bureau')).status()).toBe(400);
+});
+
+/**
+ * A TAFS in the test data that has an earlier iteration in the same fiscal
+ * year, so there is something to compare.
+ */
+async function tafsWithPreviousIteration() {
+  const earlier = alias(tafs, 'earlier');
+  const [found] = await db
+    .select({ fileId: tafs.fileId, tafsId: tafs.tafsId, tafsTableId: tafs.tafsTableId })
+    .from(tafs)
+    .innerJoin(
+      earlier,
+      and(
+        eq(earlier.tafsId, tafs.tafsId),
+        eq(earlier.fiscalYear, tafs.fiscalYear),
+        lt(earlier.iteration, tafs.iteration)
+      )
+    )
+    .orderBy(sql`${tafs.fileId}`)
+    .limit(1);
+  expect(found, 'test data needs a TAFS with an earlier iteration').toBeDefined();
+  return found as { fileId: string; tafsId: string; tafsTableId: string };
+}
+
+test('mcp example - what changed in this apportionment since the previous iteration?', async ({
+  request
+}) => {
+  const { fileId, tafsId } = await tafsWithPreviousIteration();
+  const result = await callTool(request, 'get_apportionment_changes', { fileId, tafsId });
+
+  const [changes] = result.tafs;
+  expect(changes.tafsId).toBe(tafsId);
+  expect(changes.previous.webUrl).toContain(`/file/${changes.previous.fileId}`);
+  expect(Array.isArray(changes.lines)).toBe(true);
+  expect(Array.isArray(changes.footnotes)).toBe(true);
+  // Unchanged rows are left out by default
+  for (const row of [...changes.lines, ...changes.footnotes]) {
+    expect(row.status).not.toBe('unchanged');
+  }
+});
+
+test('file changes api - matches the change column on the file page', async ({ request, page }) => {
+  const { fileId, tafsId, tafsTableId } = await tafsWithPreviousIteration();
+
+  const response = await request.get(`/api/v1/files/${fileId}/changes?tafsId=${tafsId}`);
+  expect(response.status()).toBe(200);
+  const [changes] = (await response.json()).results.tafs;
+  const changedLines = changes.lines.filter((line: { change: number }) => line.change !== 0);
+  expect(changedLines.length).toBeGreaterThan(0);
+
+  // The page highlights the same lines, since both use compareTafsLines()
+  await page.goto(`/file/${fileId}`);
+  const section = page.locator('section.tafs-section', {
+    has: page.locator(`[id="tafs_${tafsTableId}"]`)
+  });
+  await expect(section.locator('tr.has-change')).toHaveCount(changedLines.length);
+
+  const footnotesOnly = await (
+    await request.get(`/api/v1/files/${fileId}/changes?include=footnotes&unchanged=true`)
+  ).json();
+  expect(footnotesOnly.results.tafs[0]).not.toHaveProperty('lines');
+  expect(footnotesOnly.results.tafs[0]).toHaveProperty('footnotes');
+
+  expect((await request.get(`/api/v1/files/${fileId}/changes?include=amounts`)).status()).toBe(400);
+  expect((await request.get('/api/v1/files/not-a-file/changes')).status()).toBe(404);
+});
+
+test('file api - include picks the parts of a file to return', async ({ request }) => {
+  const { fileId } = await tafsWithPreviousIteration();
+  const get = async (query: string) =>
+    (await (await request.get(`/api/v1/files/${fileId}${query}`)).json()).results;
+
+  // Without include, the full file as before
+  const full = await get('');
+  expect(full.tafs[0]).toHaveProperty('lines');
+  expect(full.tafs[0]).toHaveProperty('iterations');
+  expect(full).toHaveProperty('footnotes');
+
+  const summary = await get('?include=summary');
+  expect(summary.fileId).toBe(fileId);
+  expect(summary).not.toHaveProperty('tafs');
+  expect(summary).not.toHaveProperty('footnotes');
+
+  const tafsOnly = await get('?include=tafs');
+  expect(tafsOnly.tafs[0]).not.toHaveProperty('lines');
+  expect(tafsOnly.tafs[0]).not.toHaveProperty('iterations');
+
+  expect((await request.get(`/api/v1/files/${fileId}?include=everything`)).status()).toBe(400);
 });

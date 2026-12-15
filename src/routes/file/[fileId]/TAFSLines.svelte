@@ -1,14 +1,10 @@
 <script lang="ts">
-  import { sortBy, forEach, maxBy } from 'lodash-es';
+  import { forEach, maxBy } from 'lodash-es';
   import { slide } from 'svelte/transition';
   import { formatCurrency } from '$lib/formatters';
   import { prefersReducedMotion } from '$lib/utilities';
+  import { compareTafsLines } from '$lib/iterations';
   import type { FileDetailsTafs, FileDetailsLine, FileTafsFootnotes } from '$queries/files';
-
-  // Types
-  type TafsWithLines = Pick<FileDetailsTafs, 'iteration' | 'tafsTableId' | 'lines'>;
-  // Line for each iteration (keyed by iteration number) plus the original sort order
-  type LineIterations = { order: number } & Record<number, FileDetailsLine>;
 
   // Props
   export let currentTafs: FileDetailsTafs;
@@ -18,23 +14,8 @@
   // Constants
   const transitionTime = 300;
 
-  // Combine lines
-  function combinedTafsLines(tafs: Array<TafsWithLines | undefined>): LineIterations[] {
-    const lines: Record<string, LineIterations> = {};
-    forEach(tafs, (taf) => {
-      if (taf) {
-        forEach(taf.lines, (line, index) => {
-          const lineId = `${line.lineNumber} ${line.lineSplit}`;
-          if (!lines[lineId]) {
-            lines[lineId] = { order: index };
-          }
-          lines[lineId][taf.iteration] = line;
-        });
-      }
-    });
-    return sortBy(lines, ['order']);
-  }
-  $: lineIterationMap = combinedTafsLines([currentTafs, prevIterationTafs]);
+  // Lines matched with the previous iteration's; shared with the API and MCP server
+  $: lineComparisons = compareTafsLines(prevIterationTafs?.lines, currentTafs.lines);
 
   // Keep track of if footnote is expanded.  Default to false.
   let footnotesExpanded: Record<string, boolean> = {};
@@ -115,25 +96,18 @@
     </thead>
 
     <tbody>
-      {#each lineIterationMap as lineIterations, lineIterationsIndex (lineIterationsIndex)}
-        {@const currentIterationLine = lineIterations[currentTafs.iteration]}
-        {@const prevIterationLine = prevIterationTafs
-          ? lineIterations[prevIterationTafs.iteration]
-          : undefined}
-        {@const rowLineNumber = (currentIterationLine || prevIterationLine).lineNumber}
-        {@const lineId = `${rowLineNumber}-${(currentIterationLine || prevIterationLine).lineSplit}`}
-        {@const previousAmount = prevIterationLine ? prevIterationLine.approvedAmount || 0 : 0}
-        {@const currentAmount = currentIterationLine ? currentIterationLine.approvedAmount || 0 : 0}
-        {@const change = currentAmount - previousAmount}
+      {#each lineComparisons as lineComparison (lineComparison.key)}
+        {@const currentIterationLine = lineComparison.current}
+        {@const prevIterationLine = lineComparison.previous}
+        {@const rowLineNumber = lineComparison.line.lineNumber}
+        {@const lineId = `${rowLineNumber}-${lineComparison.line.lineSplit}`}
+        {@const change = lineComparison.change}
 
         {#if showingPrevious || (!showingPrevious && currentIterationLine)}
-          <tr
-            class:total={isTotalRow(currentIterationLine || prevIterationLine)}
-            class:has-change={!!change}
-          >
-            <td>{(currentIterationLine || prevIterationLine).lineNumber}</td>
-            <td>{(currentIterationLine || prevIterationLine).lineSplit}</td>
-            <td>{(currentIterationLine || prevIterationLine).lineDescription}</td>
+          <tr class:total={isTotalRow(lineComparison.line)} class:has-change={!!change}>
+            <td>{lineComparison.line.lineNumber}</td>
+            <td>{lineComparison.line.lineSplit}</td>
+            <td>{lineComparison.line.lineDescription}</td>
 
             {#if showingPrevious}
               {#if prevIterationLine}

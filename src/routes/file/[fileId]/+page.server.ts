@@ -1,9 +1,9 @@
-import { sortBy } from 'lodash-es';
 import { fileDetails, fileTafsFootnotesByIds } from '$queries/files';
 import { userSubscriptionsByItemIds } from '$queries/subscriptions';
 import { error } from '@sveltejs/kit';
 import { getSessionUser } from '$server/auth-user';
 import { formatFileTitle } from '$lib/formatters';
+import { previousIteration } from '$lib/iterations';
 import { fileSchema } from '$lib/schema';
 import type { PageServerLoad } from './$types';
 import type { FileTafsFootnotes } from '$queries/files';
@@ -25,13 +25,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     if (!taf.tafsTableId) {
       continue;
     }
-    const sorted = sortBy(taf.iterations, ['iteration']);
-    const currentIndex = sorted.findIndex((iter) => iter.iteration === taf.iteration);
-    if (currentIndex > 0) {
-      const prev = sorted.at(currentIndex - 1);
-      if (prev?.fileId) {
-        prevFileIdByTafsTableId[taf.tafsTableId] = prev.fileId;
-      }
+    const prev = previousIteration(taf.iterations, taf.iteration);
+    if (prev?.fileId) {
+      prevFileIdByTafsTableId[taf.tafsTableId] = prev.fileId;
     }
   }
 

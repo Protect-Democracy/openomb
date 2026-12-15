@@ -5,6 +5,7 @@ import {
   fileRecord,
   mApprovers,
   approvalCountsByMonth,
+  iterationChanges,
   mFileDetails,
   mFileStats,
   mRecentlyApprovedWithTafs
@@ -31,6 +32,7 @@ import { registerGetAccount } from './get-account';
 import { registerListApprovers } from './list-approvers';
 import { registerFindNewAccounts } from './find-new-accounts';
 import { registerCountApprovals } from './count-approvals';
+import { registerGetApportionmentChanges } from './get-apportionment-changes';
 
 import type { CallToolResult } from '@modelcontextprotocol/server';
 
@@ -39,6 +41,7 @@ vi.mock('$queries/files', () => ({
   fileRecord: vi.fn(),
   mApprovers: vi.fn(),
   approvalCountsByMonth: vi.fn(),
+  iterationChanges: vi.fn(),
   mFileDetails: vi.fn(),
   mFileStats: vi.fn(),
   mRecentlyApprovedWithTafs: vi.fn()
@@ -162,7 +165,8 @@ describe('shared tool behavior', () => {
       registerGetAccount,
       registerListApprovers,
       registerFindNewAccounts,
-      registerCountApprovals
+      registerCountApprovals,
+      registerGetApportionmentChanges
     ]) {
       expect(setupTool(register).config.annotations).toEqual({
         readOnlyHint: true,
@@ -312,7 +316,7 @@ describe('get_apportionment', () => {
 
   it('includes lines when asked', async () => {
     const tool = setupTool(registerGetApportionment);
-    const data = structured(await tool.call({ fileId: '123', includeLines: true }));
+    const data = structured(await tool.call({ fileId: '123', include: ['lines'] }));
     const tafs = ((data.file as Record<string, unknown>).tafs as Record<string, unknown>[])[0];
     expect(tafs.lines).toEqual([
       {
@@ -735,5 +739,110 @@ describe('count_approvals', () => {
       true
     );
     expect(approvalCountsByMonth).not.toHaveBeenCalled();
+  });
+});
+
+describe('get_apportionment include', () => {
+  it('returns only the file summary, with its accounts, when include is empty', async () => {
+    vi.mocked(mFileDetails).mockResolvedValue(
+      fileDetails as unknown as Awaited<ReturnType<typeof mFileDetails>>
+    );
+    const tool = setupTool(registerGetApportionment);
+    const file = structured(await tool.call({ fileId: '123', include: [] })).file as Record<
+      string,
+      unknown
+    >;
+    expect(file).not.toHaveProperty('tafs');
+    expect(file).not.toHaveProperty('footnotes');
+    expect(file.accounts).toEqual([
+      { account: 'Operations', tafs: '070-0613 2025/2029', iteration: 2 }
+    ]);
+  });
+});
+
+describe('get_apportionment_changes', () => {
+  const changes = (lineCount: number) => ({
+    fileId: '123',
+    approvalTimestamp: new Date('2026-01-02T00:00:00.000Z'),
+    tafs: [
+      {
+        tafsId: '070-0613-2025-2029',
+        tafsTableId: '123--070-0613-2025-2029--2--2026',
+        tafsFormattedId: '070-0613 2025/2029',
+        accountTitle: 'Operations',
+        fiscalYear: 2026,
+        iteration: 2,
+        previous: {
+          fileId: '100',
+          iteration: 1,
+          approvalTimestamp: new Date('2025-10-01T00:00:00.000Z')
+        },
+        summary: {
+          lines: { added: 0, removed: 0, changed: lineCount, unchanged: 0 },
+          footnotes: { added: 1, removed: 0, changed: 0, unchanged: 0 }
+        },
+        lines: Array.from({ length: lineCount }, (_, i) => ({
+          lineNumber: String(1000 + i),
+          lineSplit: null,
+          description: 'Line',
+          previousAmount: 1,
+          currentAmount: 2,
+          change: 1,
+          status: 'changed' as const
+        })),
+        footnotes: [
+          {
+            footnoteNumber: 'A1',
+            previousText: null,
+            currentText: 'New.',
+            status: 'added' as const
+          }
+        ]
+      }
+    ]
+  });
+
+  it('returns each TAFS with links to it and the previous iteration', async () => {
+    vi.mocked(iterationChanges).mockResolvedValue(changes(2));
+    const tool = setupTool(registerGetApportionmentChanges);
+    const data = structured(await tool.call({ fileId: '123', tafsId: '070-0613 2025/2029' }));
+
+    expect(iterationChanges).toHaveBeenCalledWith('123', {
+      tafsId: '070-0613 2025/2029',
+      include: ['lines', 'footnotes'],
+      includeUnchanged: false
+    });
+    const [tafs] = data.tafs as Record<string, unknown>[];
+    expect(tafs).toMatchObject({
+      tafs: '070-0613 2025/2029',
+      webUrl: 'https://openomb.test/file/123#tafs_123--070-0613-2025-2029--2--2026',
+      previous: {
+        fileId: '100',
+        approvedAt: '2025-10-01T00:00:00.000Z',
+        webUrl: 'https://openomb.test/file/100'
+      },
+      truncated: false
+    });
+    expect(tafs.lines).toHaveLength(2);
+    expect(tafs.footnotes).toHaveLength(1);
+  });
+
+  it('caps lines per TAFS', async () => {
+    vi.mocked(iterationChanges).mockResolvedValue(changes(150));
+    const tool = setupTool(registerGetApportionmentChanges);
+    const [tafs] = structured(await tool.call({ fileId: '123' })).tafs as Record<string, unknown>[];
+    expect(tafs.lines).toHaveLength(100);
+    expect(tafs.truncated).toBe(true);
+  });
+
+  it('returns tool errors for an unknown file or TAFS', async () => {
+    const tool = setupTool(registerGetApportionmentChanges);
+    vi.mocked(iterationChanges).mockResolvedValue(null);
+    expect(((await tool.call({ fileId: 'nope' })) as CallToolResult).isError).toBe(true);
+
+    vi.mocked(iterationChanges).mockResolvedValue({ ...changes(1), tafs: [] });
+    expect(((await tool.call({ fileId: '123', tafsId: 'nope' })) as CallToolResult).isError).toBe(
+      true
+    );
   });
 });

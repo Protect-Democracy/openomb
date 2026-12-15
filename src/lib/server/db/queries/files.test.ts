@@ -9,7 +9,10 @@ import { db } from '$db/connection';
 import { files } from '$schema/files';
 import { tafs } from '$schema/tafs';
 import { apportionmentTypeStandard } from '$config/files';
-import { fileDetails, fileTafsFootnotesByIds } from './files';
+import { lines } from '$schema/lines';
+import { footnotes } from '$schema/footnotes';
+import { clearAll } from '$server/cache';
+import { fileDetails, fileIterationChanges, fileTafsFootnotesByIds } from './files';
 
 /**
  * Insert a file with several tafs rows, one per suffix, all sharing the same
@@ -199,5 +202,122 @@ describe('fileTafsFootnotesByIds()', () => {
     const result = await fileTafsFootnotesByIds(['batch-file-1']);
 
     expect(result.get('batch-file-1')?.tafs?.[0]).not.toHaveProperty('iterations');
+  });
+});
+
+describe('fileIterationChanges()', () => {
+  let dbSetup: Awaited<ReturnType<typeof createIsolatedDb>>;
+
+  /**
+   * Insert one iteration of TAFS 900-0001: a file, its TAFS, and lines with
+   * footnotes ([lineNumber, amount, footnotes as [number, text]]).
+   */
+  async function insertIteration(
+    fileId: string,
+    iteration: number,
+    approved: string,
+    lineRows: [string, number, [string, string][]][]
+  ) {
+    await db.insert(files).values({
+      fileId,
+      fileType: apportionmentTypeStandard,
+      folder: 'Changes Agency',
+      folderId: 'changes-agency',
+      fiscalYear: 2026,
+      approvalTimestamp: new Date(approved),
+      sourceUrl: `http://example.com/${fileId}.json`
+    });
+    const tafsTableId = `${fileId}--900-0001`;
+    await db.insert(tafs).values({
+      fileId,
+      tafsId: '900-0001',
+      tafsTableId,
+      tafsFormattedId: '900-0001 2026',
+      iteration,
+      fiscalYear: 2026,
+      cgacAgency: '900',
+      cgacAcct: '0001',
+      accountId: '900-0001'
+    });
+    for (const [lineIndex, [lineNumber, approvedAmount, notes]] of lineRows.entries()) {
+      await db.insert(lines).values({
+        fileId,
+        tafsTableId,
+        lineIndex,
+        lineNumber,
+        lineDescription: `Line ${lineNumber}`,
+        approvedAmount
+      });
+      for (const [footnoteNumber, footnoteText] of notes) {
+        await db.insert(footnotes).values({ fileId, lineIndex, footnoteNumber, footnoteText });
+      }
+    }
+  }
+
+  beforeEach(async () => {
+    dbSetup = await createIsolatedDb();
+    // fileIterationChanges() reads memoized file details
+    clearAll();
+    await insertIteration('changes-1', 1, '2025-10-01T00:00:00.000Z', [
+      ['1000', 100, [['A1', 'Funds  on\nhold.']]],
+      ['2000', 50, []]
+    ]);
+    await insertIteration('changes-2', 2, '2025-12-01T00:00:00.000Z', [
+      ['1000', 150, [['A1', 'Funds on hold.']]],
+      ['3000', 25, [['B1', 'New condition.']]]
+    ]);
+  });
+
+  afterEach(async () => {
+    await dbSetup.teardown();
+  });
+
+  test('compares lines and footnotes with the previous iteration', async () => {
+    const changes = await fileIterationChanges('changes-2');
+    const [result] = changes?.tafs ?? [];
+
+    expect(result).toMatchObject({
+      tafsId: '900-0001',
+      iteration: 2,
+      previous: { fileId: 'changes-1', iteration: 1 },
+      summary: {
+        lines: { added: 1, removed: 1, changed: 1, unchanged: 0 },
+        footnotes: { added: 1, removed: 0, changed: 0, unchanged: 1 }
+      }
+    });
+    expect(result.lines).toEqual([
+      {
+        lineNumber: '1000',
+        lineSplit: null,
+        description: 'Line 1000',
+        previousAmount: 100,
+        currentAmount: 150,
+        change: 50,
+        status: 'changed'
+      },
+      expect.objectContaining({ lineNumber: '3000', previousAmount: null, status: 'added' }),
+      expect.objectContaining({
+        lineNumber: '2000',
+        currentAmount: null,
+        change: -50,
+        status: 'removed'
+      })
+    ]);
+    expect(result.footnotes).toEqual([
+      // Only whitespace differs
+      expect.objectContaining({ footnoteNumber: 'A1', status: 'unchanged' }),
+      { footnoteNumber: 'B1', previousText: null, currentText: 'New condition.', status: 'added' }
+    ]);
+  });
+
+  test('has nothing to compare for the first iteration, and null for unknown files', async () => {
+    const changes = await fileIterationChanges('changes-1');
+    expect(changes?.tafs[0]).toMatchObject({
+      previous: null,
+      summary: null,
+      lines: null,
+      footnotes: null
+    });
+    expect(await fileIterationChanges('nope')).toBeNull();
   });
 });

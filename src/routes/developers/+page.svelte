@@ -118,16 +118,81 @@
 
     <tbody>
       <tr>
-        <td> <code>/api/v1/files/recent</code></td>
-        <td>Get recently approved files.</td>
+        <td> <code>/api/v1/accounts/new</code></td>
+        <td
+          >Accounts first approved on or after a date, most recent first: their first appearance in
+          OpenOMB's data, not necessarily newly created. <code class="code-alt"
+            >possiblyRenamedFrom</code
+          > is set when an earlier account had the same Treasury account code.</td
+        >
         <td>
           <ul>
             <li>
-              <code class="code-alt">limit</code> - Limit number of results; defaults to 50; limit is
-              1000.
+              <code class="code-alt">since</code> - Date (YYYY-MM-DD); defaults to 90 days ago.
+              Dates before the <code class="code-alt">baseline</code> (one year after the data starts)
+              are moved up to it.
+            </li>
+            <li>
+              <code class="code-alt">agencyId</code>, <code class="code-alt">bureauId</code> - Only
+              this agency's or bureau's accounts (<code class="code-alt">bureauId</code> requires
+              <code class="code-alt">agencyId</code>).
+            </li>
+            <li>
+              <code class="code-alt">page</code>, <code class="code-alt">limit</code> - Paging.
             </li>
           </ul>
         </td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies</code></td>
+        <td>All agencies with file counts and most recent approval.</td>
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies/[agencyId]</code></td>
+        <td>One agency's details and its bureaus.</td>
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies/[agencyId]/bureaus/[bureauId]</code></td>
+        <td>One bureau's details and its accounts.</td>
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/agencies/[agencyId]/bureaus/[bureauId]/accounts/[accountId]</code></td>
+        <td
+          >One account's details, first and last approval, and its TAFS by fiscal year with each
+          iteration's file and approval date.</td
+        >
+        <td>
+          <ul>
+            <li>
+              <code class="code-alt">fiscalYear</code> - Only include TAFS iterations for this fiscal
+              year.
+            </li>
+          </ul>
+        </td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/approvers</code></td>
+        <td
+          >Approvers with file counts and most recent approval. Use <code class="code-alt"
+            >approverTitleId</code
+          >
+          with the search endpoint's <code class="code-alt">approver</code> parameter.</td
+        >
+        <td></td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/collections</code></td>
+        <td>Get a list of completed collections (i.e. scraping runs).</td>
+        <td></td>
       </tr>
 
       <tr>
@@ -138,6 +203,69 @@
             <li>
               <code class="code-alt">sourceData</code> - Set to anything to include source data in response;
               defaults to false.
+            </li>
+            <li>
+              <code class="code-alt">include</code> - Comma-separated parts to return:
+              <code class="code-alt">summary</code> (file fields only),
+              <code class="code-alt">tafs</code>, <code class="code-alt">lines</code>,
+              <code class="code-alt">iterations</code>, <code class="code-alt">footnotes</code>, or
+              <code class="code-alt">all</code> (the default).
+            </li>
+          </ul>
+        </td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/files/[fileId]/changes</code></td>
+        <td
+          >What changed in each of the file's TAFS since the previous iteration: line amounts and
+          footnotes, matching the change column on the file page.</td
+        >
+        <td>
+          <ul>
+            <li><code class="code-alt">tafsId</code> - Only this TAFS.</li>
+            <li>
+              <code class="code-alt">include</code> - <code class="code-alt">lines</code>,
+              <code class="code-alt">footnotes</code>, or <code class="code-alt">all</code> (the default).
+            </li>
+            <li>
+              <code class="code-alt">unchanged</code> - Set to <code class="code-alt">true</code> to also
+              return unchanged lines and footnotes.
+            </li>
+          </ul>
+        </td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/files/counts</code></td>
+        <td
+          >Number of files approved per month, with a total. Files without an approval date (most
+          spend plans) are not counted.</td
+        >
+        <td>
+          <ul>
+            <li>
+              <code class="code-alt">agencyId</code>, <code class="code-alt">bureauId</code>,
+              <code class="code-alt">approverId</code>, <code class="code-alt">folderId</code> -
+              Only these files (<code class="code-alt">bureauId</code> requires
+              <code class="code-alt">agencyId</code>).
+            </li>
+            <li>
+              <code class="code-alt">startDate</code>, <code class="code-alt">endDate</code> - Dates (YYYY-MM-DD);
+              whole months from and to these dates.
+            </li>
+          </ul>
+        </td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/files/recent</code></td>
+        <td>Get recently approved files.</td>
+        <td>
+          <ul>
+            <li>
+              <code class="code-alt">limit</code> - Limit number of results; defaults to 50; limit is
+              1000.
             </li>
           </ul>
         </td>
@@ -212,12 +340,6 @@
       </tr>
 
       <tr>
-        <td> <code>/api/v1/collections</code></td>
-        <td>Get a list of completed collections (i.e. scraping runs).</td>
-        <td></td>
-      </tr>
-
-      <tr>
         <td> <code>/api/v1/status</code></td>
         <td
           >When data was last updated, when it next expects to change (<code class="code-alt"
@@ -225,100 +347,6 @@
           >), and dataset counts.</td
         >
         <td></td>
-      </tr>
-
-      <tr>
-        <td> <code>/api/v1/agencies</code></td>
-        <td>All agencies with file counts and most recent approval.</td>
-        <td></td>
-      </tr>
-
-      <tr>
-        <td> <code>/api/v1/agencies/[agencyId]</code></td>
-        <td>One agency's details and its bureaus.</td>
-        <td></td>
-      </tr>
-
-      <tr>
-        <td> <code>/api/v1/agencies/[agencyId]/bureaus/[bureauId]</code></td>
-        <td>One bureau's details and its accounts.</td>
-        <td></td>
-      </tr>
-
-      <tr>
-        <td> <code>/api/v1/agencies/[agencyId]/bureaus/[bureauId]/accounts/[accountId]</code></td>
-        <td
-          >One account's details, first and last approval, and its TAFS by fiscal year with each
-          iteration's file and approval date.</td
-        >
-        <td>
-          <ul>
-            <li>
-              <code class="code-alt">fiscalYear</code> - Only include TAFS iterations for this fiscal
-              year.
-            </li>
-          </ul>
-        </td>
-      </tr>
-
-      <tr>
-        <td> <code>/api/v1/approvers</code></td>
-        <td
-          >Approvers with file counts and most recent approval. Use <code class="code-alt"
-            >approverTitleId</code
-          >
-          with the search endpoint's <code class="code-alt">approver</code> parameter.</td
-        >
-        <td></td>
-      </tr>
-
-      <tr>
-        <td> <code>/api/v1/accounts/new</code></td>
-        <td
-          >Accounts first approved on or after a date, most recent first: their first appearance in
-          OpenOMB's data, not necessarily newly created. <code class="code-alt"
-            >possiblyRenamedFrom</code
-          > is set when an earlier account had the same Treasury account code.</td
-        >
-        <td>
-          <ul>
-            <li>
-              <code class="code-alt">since</code> - Date (YYYY-MM-DD); defaults to 90 days ago.
-              Dates before the <code class="code-alt">baseline</code> (one year after the data starts)
-              are moved up to it.
-            </li>
-            <li>
-              <code class="code-alt">agencyId</code>, <code class="code-alt">bureauId</code> - Only
-              this agency's or bureau's accounts (<code class="code-alt">bureauId</code> requires
-              <code class="code-alt">agencyId</code>).
-            </li>
-            <li>
-              <code class="code-alt">page</code>, <code class="code-alt">limit</code> - Paging.
-            </li>
-          </ul>
-        </td>
-      </tr>
-
-      <tr>
-        <td> <code>/api/v1/files/counts</code></td>
-        <td
-          >Number of files approved per month, with a total. Files without an approval date (most
-          spend plans) are not counted.</td
-        >
-        <td>
-          <ul>
-            <li>
-              <code class="code-alt">agencyId</code>, <code class="code-alt">bureauId</code>,
-              <code class="code-alt">approverId</code>, <code class="code-alt">folderId</code> -
-              Only these files (<code class="code-alt">bureauId</code> requires
-              <code class="code-alt">agencyId</code>).
-            </li>
-            <li>
-              <code class="code-alt">startDate</code>, <code class="code-alt">endDate</code> - Dates (YYYY-MM-DD);
-              whole months from and to these dates.
-            </li>
-          </ul>
-        </td>
       </tr>
     </tbody>
   </table>

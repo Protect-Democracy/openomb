@@ -22,11 +22,18 @@ import { db } from '$db/connection';
 import { files } from '$schema/files';
 import { tafs } from '$schema/tafs';
 import type { footnotesSelect } from '$schema/footnotes';
-import { uniqBy, uniq, flatten, orderBy, omit } from 'lodash-es';
+import { uniqBy, uniq, flatten, orderBy, omit, countBy } from 'lodash-es';
 import { DateTime } from 'luxon';
 import { memoizeDataAsync } from '$server/cache';
+import type { ChangeStatus } from '$lib/iterations';
 import { apportionmentTypeStandard } from '$config/files';
 import { monthlyApprovalCounts } from '$lib/approvals';
+import {
+  compareTafsFootnotes,
+  compareTafsLines,
+  filterIterationChanges,
+  previousIteration
+} from '$lib/iterations';
 
 /**
  * Pull a unique, ordered footnotes array out of a file's nested tafs/lines.
@@ -537,4 +544,101 @@ export const approvalCountsByMonth = async function (
   range: Parameters<typeof monthlyApprovalCounts>[1] = {}
 ) {
   return monthlyApprovalCounts(await mFileCountByMonthByYear(filters), range);
+};
+
+/**
+ * Count rows by change status, with every status present.
+ */
+function statusCounts(rows: { status: ChangeStatus }[]) {
+  return { added: 0, removed: 0, changed: 0, unchanged: 0, ...countBy(rows, 'status') };
+}
+
+/**
+ * What changed in each of a file's TAFS since its previous iteration: line
+ * amounts and footnotes.  Uses the same comparison as the file page's change
+ * column (`compareTafsLines()`).
+ *
+ * Each TAFS is compared with the next lower iteration that exists in the same
+ * fiscal year, which may be in a different file.  `lines` and `footnotes` are
+ * null when there is no previous iteration to compare with.
+ *
+ * @param fileId - Id of the file.
+ * @returns The changes, or null if the file is not found.
+ */
+export const fileIterationChanges = async function (fileId: string) {
+  const file = await mFileDetails(fileId);
+  if (!file) {
+    return null;
+  }
+
+  const previousIterations = file.tafs.map((t) => previousIteration(t.iterations, t.iteration));
+  const previousFiles = await fileTafsFootnotesByIds(
+    previousIterations.flatMap((p) => (p?.fileId ? [p.fileId] : []))
+  );
+
+  return {
+    fileId: file.fileId,
+    approvalTimestamp: file.approvalTimestamp,
+    tafs: file.tafs.map((current, index) => {
+      const previous = previousIterations[index];
+      const previousTafs = previous?.fileId
+        ? previousFiles.get(previous.fileId)?.tafs.find((t) => t.tafsId === current.tafsId)
+        : undefined;
+
+      const lines = previousTafs
+        ? compareTafsLines(previousTafs.lines, current.lines).map((row) => ({
+            lineNumber: row.line.lineNumber,
+            lineSplit: row.line.lineSplit || null,
+            description: row.line.lineDescription,
+            previousAmount: row.previous?.approvedAmount ?? null,
+            currentAmount: row.current?.approvedAmount ?? null,
+            change: row.change,
+            status: row.status
+          }))
+        : null;
+      const footnotes = previousTafs
+        ? compareTafsFootnotes(previousTafs.lines, current.lines)
+        : null;
+
+      return {
+        tafsId: current.tafsId,
+        tafsTableId: current.tafsTableId,
+        tafsFormattedId: current.tafsFormattedId,
+        accountTitle: current.accountTitle,
+        fiscalYear: current.fiscalYear,
+        iteration: current.iteration,
+        previous: previous
+          ? {
+              fileId: previous.fileId,
+              iteration: previous.iteration,
+              approvalTimestamp: previous.approvalTimestamp
+            }
+          : null,
+        summary:
+          lines && footnotes
+            ? { lines: statusCounts(lines), footnotes: statusCounts(footnotes) }
+            : null,
+        lines,
+        footnotes
+      };
+    })
+  };
+};
+export type FileIterationChanges = NonNullable<Awaited<ReturnType<typeof fileIterationChanges>>>;
+export const mFileIterationChanges = memoizeDataAsync(fileIterationChanges);
+
+/**
+ * A file's iteration changes, narrowed to what the caller asked for (see
+ * `filterIterationChanges()`).  Shared by `/api/v1/files/[fileId]/changes` and
+ * the MCP `get_apportionment_changes` tool.  Filters in memory over the cached
+ * full comparison, so every option reuses one cached result per file.
+ *
+ * @returns The changes, or null if the file is not found.
+ */
+export const iterationChanges = async function (
+  fileId: string,
+  options: Parameters<typeof filterIterationChanges>[1] = {}
+) {
+  const changes = await mFileIterationChanges(fileId);
+  return changes ? { ...changes, tafs: filterIterationChanges(changes.tafs, options) } : null;
 };
