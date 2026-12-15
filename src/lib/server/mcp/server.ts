@@ -20,6 +20,8 @@ import { registerGetDataStatus } from './tools/get-data-status';
 import { registerBrowseAgencies } from './tools/browse-agencies';
 import { registerGetAccount } from './tools/get-account';
 import { registerListApprovers } from './tools/list-approvers';
+import { registerFindNewAccounts } from './tools/find-new-accounts';
+import { registerCountApprovals } from './tools/count-approvals';
 
 /**
  * What each tool needs to do its work.
@@ -52,6 +54,8 @@ export function createMcpServer({ siteOrigin }: { siteOrigin: string }): McpServ
   registerBrowseAgencies(server, context);
   registerGetAccount(server, context);
   registerListApprovers(server, context);
+  registerFindNewAccounts(server, context);
+  registerCountApprovals(server);
   registerSearchApportionments(server, context);
   registerRecentApportionments(server, context);
   registerGetApportionment(server, context);

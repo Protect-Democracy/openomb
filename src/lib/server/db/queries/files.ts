@@ -26,6 +26,7 @@ import { uniqBy, uniq, flatten, orderBy, omit } from 'lodash-es';
 import { DateTime } from 'luxon';
 import { memoizeDataAsync } from '$server/cache';
 import { apportionmentTypeStandard } from '$config/files';
+import { monthlyApprovalCounts } from '$lib/approvals';
 
 /**
  * Pull a unique, ordered footnotes array out of a file's nested tafs/lines.
@@ -519,3 +520,21 @@ export const mRecentlyApprovedWithTafs = memoizeDataAsync(recentlyApprovedWithTa
 export const mRecentlyAddedOrApprovedWithTafs = memoizeDataAsync(recentlyAddedOrApprovedWithTafs);
 export const mFileCountByMonthByYear = memoizeDataAsync(fileCountByMonthByYear);
 export const mApprovers = memoizeDataAsync(approvers);
+
+/**
+ * Files approved per month with a total, optionally within a date range.
+ * Shared by `/api/v1/files/counts` and the MCP `count_approvals` tool.
+ *
+ * Filters by date in memory rather than in SQL, so every range reuses the
+ * same cached `mFileCountByMonthByYear()` result as the site's charts; the
+ * full series is only one row per month.
+ *
+ * @param filters - Same filters as `fileCountByMonthByYear()`.
+ * @param range - Whole months from `startDate` to `endDate`, both optional.
+ */
+export const approvalCountsByMonth = async function (
+  filters: Parameters<typeof fileCountByMonthByYear>[0],
+  range: Parameters<typeof monthlyApprovalCounts>[1] = {}
+) {
+  return monthlyApprovalCounts(await mFileCountByMonthByYear(filters), range);
+};

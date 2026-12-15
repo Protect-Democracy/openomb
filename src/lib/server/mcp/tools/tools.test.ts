@@ -4,6 +4,7 @@ import { mcpBetaNotice } from '$lib/content/mcp';
 import {
   fileRecord,
   mApprovers,
+  approvalCountsByMonth,
   mFileDetails,
   mFileStats,
   mRecentlyApprovedWithTafs
@@ -11,7 +12,14 @@ import {
 import { fileSearchWithPaging } from '$queries/search';
 import { mLastUpdated } from '$queries/collections';
 import { mAgencies, mAgencyDetails, mBureauDetails, mBureausByAgency } from '$queries/agencies';
-import { mAccountDetails, mAccountsByBureau, mTafsByAccount, mTafsStats } from '$queries/tafs';
+import {
+  mAccountDetails,
+  mAccountsByBureau,
+  mTafsByAccount,
+  mTafsStats,
+  newAccounts
+} from '$queries/tafs';
+import { findNewAccounts } from '$lib/accounts';
 import { registerGetFaq } from './get-faq';
 import { registerSearchApportionments } from './search-apportionments';
 import { registerRecentApportionments } from './recent-apportionments';
@@ -21,6 +29,8 @@ import { registerGetDataStatus } from './get-data-status';
 import { registerBrowseAgencies } from './browse-agencies';
 import { registerGetAccount } from './get-account';
 import { registerListApprovers } from './list-approvers';
+import { registerFindNewAccounts } from './find-new-accounts';
+import { registerCountApprovals } from './count-approvals';
 
 import type { CallToolResult } from '@modelcontextprotocol/server';
 
@@ -28,6 +38,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
 vi.mock('$queries/files', () => ({
   fileRecord: vi.fn(),
   mApprovers: vi.fn(),
+  approvalCountsByMonth: vi.fn(),
   mFileDetails: vi.fn(),
   mFileStats: vi.fn(),
   mRecentlyApprovedWithTafs: vi.fn()
@@ -44,7 +55,8 @@ vi.mock('$queries/tafs', () => ({
   mAccountDetails: vi.fn(),
   mAccountsByBureau: vi.fn(),
   mTafsByAccount: vi.fn(),
-  mTafsStats: vi.fn()
+  mTafsStats: vi.fn(),
+  newAccounts: vi.fn()
 }));
 
 const lastCollection = new Date('2026-12-10T07:00:00.000Z');
@@ -148,7 +160,9 @@ describe('shared tool behavior', () => {
       registerGetDataStatus,
       registerBrowseAgencies,
       registerGetAccount,
-      registerListApprovers
+      registerListApprovers,
+      registerFindNewAccounts,
+      registerCountApprovals
     ]) {
       expect(setupTool(register).config.annotations).toEqual({
         readOnlyHint: true,
@@ -620,5 +634,106 @@ describe('list_approvers', () => {
         webUrl: 'https://openomb.test/approver/deputy-director'
       }
     ]);
+  });
+});
+
+describe('find_new_accounts', () => {
+  const account = (
+    accountTitleId: string,
+    firstApproved: string,
+    treasuryAccountIds: string[],
+    agencyId = 'department-of-testing'
+  ) => ({
+    budgetAgencyTitle: 'Department of Testing',
+    budgetAgencyTitleId: agencyId,
+    budgetBureauTitle: 'Bureau of Tests',
+    budgetBureauTitleId: 'bureau-of-tests',
+    accountTitle: accountTitleId,
+    accountTitleId,
+    treasuryAccountIds,
+    firstApproved: new Date(firstApproved),
+    lastApproved: new Date(firstApproved),
+    firstFileId: `${accountTitleId}-file`,
+    fileCount: 1
+  });
+
+  beforeEach(() => {
+    // The shared function, run on these rows instead of the database
+    const rows = [
+      // The data starts here, so the baseline is a year later (2023-01-01)
+      account('old-name', '2022-01-01T00:00:00.000Z', ['070-0613']),
+      account('new-name', '2026-06-01T00:00:00.000Z', ['070-0613']),
+      account('brand-new', '2026-09-01T00:00:00.000Z', ['070-9999'])
+    ];
+    vi.mocked(newAccounts).mockImplementation(async (options) => findNewAccounts(rows, options));
+  });
+
+  it('lists new accounts with links, flagging possible renames', async () => {
+    const tool = setupTool(registerFindNewAccounts);
+    const data = structured(await tool.call({ since: '2026-01-01' }));
+
+    expect(data).toMatchObject({
+      total: 2,
+      truncated: false,
+      baseline: '2023-01-01T00:00:00.000Z'
+    });
+    const [brandNew, renamed] = data.accounts as Record<string, unknown>[];
+    expect(brandNew).toMatchObject({
+      accountId: 'brand-new',
+      possiblyRenamedFrom: null,
+      webUrl:
+        'https://openomb.test/agency/department-of-testing/bureau/bureau-of-tests/account/brand-new',
+      firstFileUrl: 'https://openomb.test/file/brand-new-file'
+    });
+    expect(renamed.possiblyRenamedFrom).toMatchObject({
+      accountId: 'old-name',
+      webUrl:
+        'https://openomb.test/agency/department-of-testing/bureau/bureau-of-tests/account/old-name'
+    });
+  });
+
+  it('moves an early since up to the baseline and applies the limit', async () => {
+    const tool = setupTool(registerFindNewAccounts);
+    const data = structured(await tool.call({ since: '2021-01-01', limit: 1 }));
+    expect(data).toMatchObject({ since: '2023-01-01T00:00:00.000Z', total: 2, truncated: true });
+    expect(data.accounts).toHaveLength(1);
+  });
+
+  it('returns tool errors for a bureau without an agency and an invalid date', async () => {
+    const tool = setupTool(registerFindNewAccounts);
+    expect(((await tool.call({ bureauId: 'bureau-of-tests' })) as CallToolResult).isError).toBe(
+      true
+    );
+    expect(((await tool.call({ since: '2026-13-45' })) as CallToolResult).isError).toBe(true);
+  });
+});
+
+describe('count_approvals', () => {
+  it('passes filters and the date range to the shared count, and returns it', async () => {
+    const counts = { total: 7, months: [{ year: 2025, month: 2, fileCount: 7 }] };
+    vi.mocked(approvalCountsByMonth).mockResolvedValue(counts);
+
+    const tool = setupTool(registerCountApprovals);
+    const data = structured(
+      await tool.call({ agencyId: 'department-of-testing', startDate: '2025-02-15' })
+    );
+    const [filters, range] = vi.mocked(approvalCountsByMonth).mock.calls[0];
+    expect(filters).toEqual({
+      agencyId: 'department-of-testing',
+      bureauId: undefined,
+      approverId: undefined,
+      folderId: undefined
+    });
+    expect(range?.startDate?.toISODate()).toBe('2025-02-15');
+    expect(range?.endDate).toBeUndefined();
+    expect(data).toMatchObject(counts);
+  });
+
+  it('returns a tool error for a bureau without an agency', async () => {
+    const tool = setupTool(registerCountApprovals);
+    expect(((await tool.call({ bureauId: 'bureau-of-tests' })) as CallToolResult).isError).toBe(
+      true
+    );
+    expect(approvalCountsByMonth).not.toHaveBeenCalled();
   });
 });

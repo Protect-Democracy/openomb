@@ -30,22 +30,25 @@ src/lib/server/mcp/tools/*.ts      # One file per tool
 src/lib/content/mcp.ts             # Beta notice and server instructions
 src/lib/content/faq.ts             # FAQ content (also used by /faq and /api/v1/faq)
 src/lib/server/data-status.ts      # Data freshness and counts (also used by /api/v1/status)
-src/lib/accounts.ts                # groupTafsByAccount() (also used by the account API route)
+src/lib/accounts.ts                # groupTafsByAccount() and findNewAccounts() (also used by the account API routes)
+src/lib/approvals.ts               # monthlyApprovalCounts() (also used by /api/v1/files/counts)
 ```
 
 ## Tools
 
-| Tool                       | Data                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------- |
-| `get_faq`                  | `findFaqs()` in `$lib/content/faq` (same content as `/faq` and `/api/v1/faq`)               |
-| `search_apportionments`    | `fileSearchWithPaging()` (same as `/api/v1/files/search`)                                   |
-| `recent_apportionments`    | `mRecentlyApprovedWithTafs()`                                                               |
-| `get_apportionment`        | `mFileDetails()` (same data as the file page)                                               |
-| `get_apportionment_source` | `fileRecord()`: OpenOMB's stored copy of OMB's original JSON, or text extracted from PDFs   |
-| `get_data_status`          | `dataStatus()` in `$server/data-status` (same as `/api/v1/status`)                          |
-| `browse_agencies`          | `mAgencies()`, `mBureausByAgency()`, `mAccountsByBureau()` (same as `/api/v1/agencies/...`) |
-| `get_account`              | `mAccountDetails()` + `mTafsByAccount()`, grouped by `groupTafsByAccount()`                 |
-| `list_approvers`           | `mApprovers()` (same as `/api/v1/approvers`); ids feed the search `approver` filter         |
+| Tool                       | Data                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `get_faq`                  | `findFaqs()` in `$lib/content/faq` (same content as `/faq` and `/api/v1/faq`)                                      |
+| `search_apportionments`    | `fileSearchWithPaging()` (same as `/api/v1/files/search`)                                                          |
+| `recent_apportionments`    | `mRecentlyApprovedWithTafs()`                                                                                      |
+| `get_apportionment`        | `mFileDetails()` (same data as the file page)                                                                      |
+| `get_apportionment_source` | `fileRecord()`: OpenOMB's stored copy of OMB's original JSON, or text extracted from PDFs                          |
+| `get_data_status`          | `dataStatus()` in `$server/data-status` (same as `/api/v1/status`)                                                 |
+| `browse_agencies`          | `mAgencies()`, `mBureausByAgency()`, `mAccountsByBureau()` (same as `/api/v1/agencies/...`)                        |
+| `get_account`              | `mAccountDetails()` + `mTafsByAccount()`, grouped by `groupTafsByAccount()`                                        |
+| `list_approvers`           | `mApprovers()` (same as `/api/v1/approvers`); ids feed the search `approver` filter                                |
+| `find_new_accounts`        | `newAccounts()` in `$queries/tafs` (same as `/api/v1/accounts/new`)                                                |
+| `count_approvals`          | `approvalCountsByMonth()` in `$queries/files` (same as `/api/v1/files/counts`; uses the site charts' cached query) |
 
 ## Rate limiting
 
@@ -55,6 +58,14 @@ Rate limiting for the whole site, including `/mcp` and `/api/v1/`, is done by th
 - `/mcp` and `/api/v1/` get `429` with a `Retry-After` header when over the limit (not a CAPTCHA, which programmatic clients can't solve).
 - The server instructions (`src/lib/content/mcp.ts`) tell assistants how to handle `429`, `403`, and server errors.
 - There is no rate limiting in local development or tests.
+
+## New accounts
+
+`find_new_accounts` and `/api/v1/accounts/new` use `findNewAccounts()` in `src/lib/accounts.ts`:
+
+- "New" means an account's first approval in OpenOMB's data (the earliest approval date of any of its files), not that it was created by law. Files without an approval date are left out.
+- Accounts first approved before the baseline are never new. The baseline is computed from the data: the earliest approval plus `newAccountBaselineMonths` (12), because many accounts are only apportioned once a year, so everything appears for the first time in the first year.
+- Accounts are identified by agency, bureau, and account title ids, so a renamed or moved account looks new. `possiblyRenamedFrom` is set when an earlier account had the same Treasury account code (`tafs.accountId`).
 
 ## Caching
 
@@ -70,16 +81,18 @@ Data changes at most once a day, so results can be reused until the next collect
 
 Each new tool has an integration test phrased around its example question in `tests/integration/mcp.integration-test.ts`.
 
-| Question                                                       | Tool(s)                                    |
-| -------------------------------------------------------------- | ------------------------------------------ |
-| What is an apportionment?                                      | `get_faq`                                  |
-| What did OMB approve most recently?                            | `recent_apportionments`                    |
-| Find FY2026 apportionments with footnotes about funds on hold. | `search_apportionments`                    |
-| Tell me about apportionment file 11567566.                     | `get_apportionment`                        |
-| Is OpenOMB's data up to date?                                  | `get_data_status`                          |
-| What bureaus and accounts does DHS have?                       | `browse_agencies`                          |
-| When was FEMA's Disaster Relief Fund first apportioned?        | `browse_agencies` → `get_account`          |
-| Which apportionments did a specific approver sign this year?   | `list_approvers` → `search_apportionments` |
+| Question                                                             | Tool(s)                                    |
+| -------------------------------------------------------------------- | ------------------------------------------ |
+| What is an apportionment?                                            | `get_faq`                                  |
+| What did OMB approve most recently?                                  | `recent_apportionments`                    |
+| Find FY2026 apportionments with footnotes about funds on hold.       | `search_apportionments`                    |
+| Tell me about apportionment file 11567566.                           | `get_apportionment`                        |
+| Is OpenOMB's data up to date?                                        | `get_data_status`                          |
+| What bureaus and accounts does DHS have?                             | `browse_agencies`                          |
+| When was FEMA's Disaster Relief Fund first apportioned?              | `browse_agencies` → `get_account`          |
+| Which apportionments did a specific approver sign this year?         | `list_approvers` → `search_apportionments` |
+| What new accounts have been apportioned since October? For DHS?      | `find_new_accounts`                        |
+| How many apportionments did OMB approve for USDA each month in 2025? | `browse_agencies` → `count_approvals`      |
 
 ## Trying it locally
 

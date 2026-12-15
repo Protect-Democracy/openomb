@@ -271,6 +271,55 @@
         >
         <td></td>
       </tr>
+
+      <tr>
+        <td> <code>/api/v1/accounts/new</code></td>
+        <td
+          >Accounts first approved on or after a date, most recent first: their first appearance in
+          OpenOMB's data, not necessarily newly created. <code class="code-alt"
+            >possiblyRenamedFrom</code
+          > is set when an earlier account had the same Treasury account code.</td
+        >
+        <td>
+          <ul>
+            <li>
+              <code class="code-alt">since</code> - Date (YYYY-MM-DD); defaults to 90 days ago.
+              Dates before the <code class="code-alt">baseline</code> (one year after the data starts)
+              are moved up to it.
+            </li>
+            <li>
+              <code class="code-alt">agencyId</code>, <code class="code-alt">bureauId</code> - Only
+              this agency's or bureau's accounts (<code class="code-alt">bureauId</code> requires
+              <code class="code-alt">agencyId</code>).
+            </li>
+            <li>
+              <code class="code-alt">page</code>, <code class="code-alt">limit</code> - Paging.
+            </li>
+          </ul>
+        </td>
+      </tr>
+
+      <tr>
+        <td> <code>/api/v1/files/counts</code></td>
+        <td
+          >Number of files approved per month, with a total. Files without an approval date (most
+          spend plans) are not counted.</td
+        >
+        <td>
+          <ul>
+            <li>
+              <code class="code-alt">agencyId</code>, <code class="code-alt">bureauId</code>,
+              <code class="code-alt">approverId</code>, <code class="code-alt">folderId</code> -
+              Only these files (<code class="code-alt">bureauId</code> requires
+              <code class="code-alt">agencyId</code>).
+            </li>
+            <li>
+              <code class="code-alt">startDate</code>, <code class="code-alt">endDate</code> - Dates (YYYY-MM-DD);
+              whole months from and to these dates.
+            </li>
+          </ul>
+        </td>
+      </tr>
     </tbody>
   </table>
 </div>

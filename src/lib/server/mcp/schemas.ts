@@ -32,3 +32,10 @@ export const accountIdSchema = slugIdSchema.describe(
 export const approverIdSchema = slugIdSchema.describe(
   'Approver id, e.g. from list_approvers or the approverId of a search result.'
 );
+
+export const folderIdSchema = slugIdSchema.describe(
+  'OMB folder id as used in OpenOMB URLs (openomb.org/folder/<folderId>).'
+);
+
+/** A calendar date, as accepted by the API's date parameters. */
+export const dateSchema = z.iso.date();

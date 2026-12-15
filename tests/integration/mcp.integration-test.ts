@@ -81,6 +81,8 @@ test('mcp - lists tools and answers an FAQ question', async ({ request }) => {
   // it against the anonymous, read-only rule in docs/MCP.md.
   expect(list.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
     'browse_agencies',
+    'count_approvals',
+    'find_new_accounts',
     'get_account',
     'get_apportionment',
     'get_apportionment_source',
@@ -269,4 +271,65 @@ test('approvers api - lists approvers with file counts', async ({ request }) => 
   const body = await response.json();
   expect(body.results[0]).toHaveProperty('approverTitleId');
   expect(body.results[0].fileCount).toBeGreaterThan(0);
+});
+
+test('mcp example - what new accounts have been apportioned?', async ({ request }) => {
+  // An early date is moved up to the baseline, so this covers all new accounts
+  const result = await callTool(request, 'find_new_accounts', { since: '2000-01-01', limit: 5 });
+  expect(Date.parse(result.since)).not.toBeNaN();
+  expect(result.since).toBe(result.baseline);
+  expect(result.accounts.length).toBeLessThanOrEqual(5);
+  for (const account of result.accounts) {
+    expect(Date.parse(account.firstApproved)).toBeGreaterThanOrEqual(Date.parse(result.since));
+    expect(account.webUrl).toContain(`/account/${account.accountId}`);
+    expect(account).toHaveProperty('possiblyRenamedFrom');
+  }
+});
+
+test('mcp example - how many apportionments did OMB approve for an agency each month?', async ({
+  request
+}) => {
+  const agencies = await callTool(request, 'browse_agencies');
+  const agencyId = agencies.agencies[0].id;
+
+  const all = await callTool(request, 'count_approvals', { agencyId });
+  expect(all.total).toBeGreaterThan(0);
+  expect(all.total).toBe(
+    all.months.reduce((sum: number, m: { fileCount: number }) => sum + m.fileCount, 0)
+  );
+
+  // Narrowing to the latest month only counts that month
+  const latest = all.months[all.months.length - 1];
+  const day = `${latest.year}-${String(latest.month).padStart(2, '0')}-01`;
+  const oneMonth = await callTool(request, 'count_approvals', {
+    agencyId,
+    startDate: day,
+    endDate: day
+  });
+  expect(oneMonth.months).toEqual([latest]);
+});
+
+test('new accounts api - pages results and validates parameters', async ({ request }) => {
+  const response = await request.get('/api/v1/accounts/new?since=2000-01-01&limit=2');
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body.query.since).toBe(body.query.baseline);
+  expect(body.paging.size).toBe(2);
+  expect(body.results.length).toBeLessThanOrEqual(2);
+
+  expect((await request.get('/api/v1/accounts/new?since=yesterday')).status()).toBe(400);
+  expect((await request.get('/api/v1/accounts/new?bureauId=some-bureau')).status()).toBe(400);
+});
+
+test('file counts api - counts approvals by month and validates parameters', async ({
+  request
+}) => {
+  const response = await request.get('/api/v1/files/counts');
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body.results.total).toBeGreaterThan(0);
+  expect(body.results.months[0]).toHaveProperty('fileCount');
+
+  expect((await request.get('/api/v1/files/counts?startDate=2025-13-01')).status()).toBe(400);
+  expect((await request.get('/api/v1/files/counts?bureauId=some-bureau')).status()).toBe(400);
 });
