@@ -49,6 +49,18 @@ The origin-verify header must reach CloudFront before the load balancer requires
    ```
 2. Apply everything else: `tofu apply`.
 
+## MCP server
+
+The beta MCP server (`/mcp`, see `docs/MCP.md`) is off unless `mcp_enabled = true` is set in `terraform.tfvars`.
+
+Its optional access token, for internal testing, comes from the `mcp_config` secret in Secrets Manager. The secret must exist before running `tofu plan`:
+
+1. Create it once, with no token:
+   ```bash
+   aws secretsmanager create-secret --name mcp_config --secret-string '{}'
+   ```
+2. To require a token, set it to `{"APPORTIONMENTS_MCP_TOKEN": "<long random value>"}`, then `tofu apply`. Set it back to `{}` and apply again to open the server to everyone.
+
 ## State management
 
 Infrastructure managed by OpenTofu is maintained through a state file. As configured for this project, this includes state locking to prevent multiple changes from affecting the state simultaneously. The state file is stored in a bucket on AWS S3. See the [state_mgmt.tf](https://github.com/Protect-Democracy/apportionments/blob/main/tofu/state_mgmt.tf) file for more details about this configuration.

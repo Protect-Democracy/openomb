@@ -99,6 +99,14 @@ resource "aws_ecs_task_definition" "apportionments_app" {
           "value" : jsondecode(data.aws_secretsmanager_secret_version.admin_config.secret_string)["APPORTIONMENTS_ADMIN_EMAILS"]
         },
         {
+          "name" : "APPORTIONMENTS_MCP_ENABLED",
+          "value" : tostring(var.mcp_enabled)
+        },
+        {
+          "name" : "APPORTIONMENTS_MCP_TOKEN",
+          "value" : lookup(jsondecode(data.aws_secretsmanager_secret_version.mcp_config.secret_string), "APPORTIONMENTS_MCP_TOKEN", "")
+        },
+        {
           "name" : "PUBLIC_NODE_ENV",
           "value" : "${var.node_env}"
         },

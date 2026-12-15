@@ -2,7 +2,7 @@
 
 OpenOMB has an experimental [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server at `/mcp`, so AI assistants (Claude, etc.) can answer questions about apportionments using OpenOMB data.
 
-> **Status: proof of concept.** It is disabled unless `APPORTIONMENTS_MCP_ENABLED=true` is set, and is not yet configured for production (CloudFront/WAF).
+It is disabled unless `APPORTIONMENTS_MCP_ENABLED=true` is set. In production, that is the `mcp_enabled` tofu variable, and the optional [access token](#access-token) is the `mcp_config` secret (see `tofu/README.md`).
 
 ## Design rules
 
@@ -23,6 +23,7 @@ OpenOMB has an experimental [Model Context Protocol](https://modelcontextprotoco
 ```
 src/routes/mcp/+server.ts          # HTTP endpoint: flag and Origin checks; serves one request
 src/lib/server/mcp/server.ts       # createMcpServer(): server info, instructions, tool registration
+src/lib/server/mcp/access.ts       # Optional access token check, and whether to list the server publicly
 src/lib/server/mcp/register.ts     # registerReadOnlyTool(): read-only annotations and the cache block for every tool
 src/lib/server/mcp/schemas.ts      # Shared input schemas (file, agency, bureau, account, and approver ids)
 src/lib/server/mcp/format.ts       # Trims query results; adds links, the beta notice, and cache keys
@@ -36,7 +37,21 @@ src/lib/approvals.ts               # monthlyApprovalCounts() (also used by /api/
 src/lib/iterations.ts              # Comparing a TAFS with its previous iteration (also used by the file page and /api/v1/files/[fileId]/changes)
 ```
 
-When the flag is on, `/developers` shows an "AI assistants (beta)" section with the server URL and how to connect, and `/llms.txt` lists the server. Both hide it when the flag is off.
+When the flag is on and no [access token](#access-token) is set, `/developers` shows an "AI assistants (beta)" section with the server URL and how to connect, and `/llms.txt` lists the server. Both hide it otherwise.
+
+## Access token
+
+For internal testing before a public launch, set `APPORTIONMENTS_MCP_TOKEN` to a long random value. `/mcp` then returns `401` unless the request has the token, and the server is no longer mentioned on `/developers` or in `/llms.txt`. Unset it to open the server to everyone.
+
+The token is a shared secret, not a user identity, so the server stays anonymous. Each tester sets it once when adding the server; the AI model never sees it:
+
+- Command-line clients send it as a header, e.g. Claude Code:
+  ```bash
+  claude mcp add --transport http openomb https://openomb.org/mcp --header "Authorization: Bearer <token>"
+  ```
+- Claude.ai and ChatGPT only support OAuth or no auth, so add it to the server URL instead: `https://openomb.org/mcp?token=<token>`.
+
+URLs end up in CloudFront logs and connector settings, so treat the token as a light gate and change it if it leaks. The check is in `src/lib/server/mcp/access.ts`.
 
 ## Tools
 

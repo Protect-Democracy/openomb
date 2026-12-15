@@ -3,6 +3,7 @@ import { error } from '@sveltejs/kit';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { environmentVariables } from '$server/utilities';
 import { createMcpServer } from '$server/mcp/server';
+import { hasMcpAccess } from '$server/mcp/access';
 
 // Types
 import type { RequestHandler } from './$types';
@@ -13,7 +14,8 @@ import type { RequestHandler } from './$types';
  * Read-only, public, and stateless: each POST gets a fresh server instance
  * and nothing is kept between requests, so it works across multiple app
  * containers without sticky sessions.  Disabled (404) unless
- * `APPORTIONMENTS_MCP_ENABLED` is set.  See `docs/MCP.md`.
+ * `APPORTIONMENTS_MCP_ENABLED` is set, and requires a token (401) when
+ * `APPORTIONMENTS_MCP_TOKEN` is set.  See `docs/MCP.md`.
  *
  * Rate limiting is done by the CloudFront WAF (`tofu/waf.tf`), not here:
  * the WAF sees the real client IP and counts across all app containers.
@@ -31,13 +33,26 @@ function isAllowedOrigin(origin: string | null, siteOrigin: string): boolean {
   return origin === null || origin === siteOrigin;
 }
 
+/** Response for a missing or wrong token. */
+function unauthorized(): Response {
+  return new Response('A valid token is required to use this server', {
+    status: 401,
+    headers: { 'www-authenticate': 'Bearer' }
+  });
+}
+
 export const POST: RequestHandler = async (event) => {
-  if (!environmentVariables().mcpEnabled) {
+  const { mcpEnabled, mcpToken } = environmentVariables();
+  if (!mcpEnabled) {
     error(404, 'Not found');
   }
 
   if (!isAllowedOrigin(event.request.headers.get('origin'), event.url.origin)) {
     return new Response('Forbidden origin', { status: 403 });
+  }
+
+  if (!hasMcpAccess(event.request, event.url, mcpToken)) {
+    return unauthorized();
   }
 
   // A fresh, stateless server per request.  No sessions are kept, tools send
@@ -61,9 +76,14 @@ export const POST: RequestHandler = async (event) => {
  * Every other method: there is no SSE stream or session to GET or DELETE in
  * stateless mode.
  */
-export const fallback: RequestHandler = async () => {
-  if (!environmentVariables().mcpEnabled) {
+export const fallback: RequestHandler = async ({ request, url }) => {
+  const { mcpEnabled, mcpToken } = environmentVariables();
+  if (!mcpEnabled) {
     error(404, 'Not found');
+  }
+
+  if (!hasMcpAccess(request, url, mcpToken)) {
+    return unauthorized();
   }
 
   return new Response('Method not allowed', { status: 405, headers: { allow: 'POST' } });

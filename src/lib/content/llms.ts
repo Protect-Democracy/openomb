@@ -11,10 +11,10 @@ import { mcpBetaNotice } from '$lib/content/mcp';
  * Build the `/llms.txt` Markdown.
  *
  * @param options.origin - Site origin for absolute links, e.g. https://openomb.org.
- * @param options.mcpEnabled - Whether the MCP server is enabled; it is only
- *   listed when it is.
+ * @param options.includeMcp - Whether to list the MCP server (only when it is
+ *   enabled and open to everyone; see `isMcpListed()`).
  */
-export function llmsTxt({ origin, mcpEnabled }: { origin: string; mcpEnabled: boolean }): string {
+export function llmsTxt({ origin, includeMcp }: { origin: string; includeMcp: boolean }): string {
   const link = (path: string) => new URL(path, origin).toString();
 
   const sections = [
@@ -23,7 +23,7 @@ export function llmsTxt({ origin, mcpEnabled }: { origin: string; mcpEnabled: bo
     [
       `${siteName} collects apportionments (and some spend plans) from OMB's public website, from fiscal year 2022 to the present. Apportionments show when agencies may spend appropriated funds, not what they actually spent.`,
       '',
-      `- Use the API${mcpEnabled ? ' or the MCP server' : ''} rather than crawling pages; the search pages are not meant for crawlers.`,
+      `- Use the API${includeMcp ? ' or the MCP server' : ''} rather than crawling pages; the search pages are not meant for crawlers.`,
       '- Data changes at most once a day. Cache responses until `nextExpectedUpdate` from the data status endpoint.',
       '- Clients that send too many requests get HTTP 429 with a `Retry-After` header. Wait that long before retrying.',
       `- Link to ${siteName} pages and OMB's original documents when reporting findings, so readers can verify them.`
@@ -39,7 +39,7 @@ export function llmsTxt({ origin, mcpEnabled }: { origin: string; mcpEnabled: bo
       `- [Approvals by month](${link('/api/v1/files/counts')}): Number of files approved per month`,
       `- [FAQ](${link('/api/v1/faq')}): Definitions and background, such as what an apportionment or a TAFS is`
     ].join('\n'),
-    ...(mcpEnabled
+    ...(includeMcp
       ? [
           [
             '## MCP server (beta)',

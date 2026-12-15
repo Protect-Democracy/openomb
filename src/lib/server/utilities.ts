@@ -78,8 +78,9 @@ type ApportionmentEnvironment = {
   // Admin section access
   adminEmails: string[];
 
-  // MCP server (beta) feature flag
+  // MCP server (beta) feature flag, and optional access token (empty for none)
   mcpEnabled: boolean;
+  mcpToken: string;
 };
 
 // Export package.json
@@ -176,7 +177,9 @@ function environmentVariables(): ApportionmentEnvironment {
 
     // MCP server (beta) at /mcp.  Off unless explicitly enabled so that the
     // endpoint is not exposed in production before it is ready.
-    mcpEnabled: parseBoolean(process.env['APPORTIONMENTS_MCP_ENABLED']) === true
+    mcpEnabled: parseBoolean(process.env['APPORTIONMENTS_MCP_ENABLED']) === true,
+    // Optional shared token for internal testing; see src/lib/server/mcp/access.ts
+    mcpToken: (process.env['APPORTIONMENTS_MCP_TOKEN'] || '').trim()
   };
 }
 
@@ -438,3 +441,4 @@ export {
   cleanString,
   dbId
 };
+export type { ApportionmentEnvironment };

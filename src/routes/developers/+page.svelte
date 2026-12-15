@@ -9,7 +9,7 @@
   export let data: PageData;
 
   // Derived
-  $: ({ lastUpdated, mcpEnabled, mcpUrl } = data);
+  $: ({ lastUpdated, mcpListed, mcpUrl } = data);
 </script>
 
 <div class="page-container content-container">
@@ -77,7 +77,7 @@
   </p>
 
   <p>
-    For AI tools, a summary of the API{mcpEnabled ? ' and our MCP server' : ''} is at
+    For AI tools, a summary of the API{mcpListed ? ' and our MCP server' : ''} is at
     <a href={resolve('/llms.txt')}>/llms.txt</a>.
   </p>
 
@@ -357,7 +357,7 @@
     </tbody>
   </table>
 
-  {#if mcpEnabled}
+  {#if mcpListed}
     <h2 id="ai-assistants">AI assistants (beta)</h2>
 
     <p>

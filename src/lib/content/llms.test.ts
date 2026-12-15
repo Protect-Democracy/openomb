@@ -5,7 +5,7 @@ describe('llmsTxt', () => {
   const origin = 'https://openomb.example';
 
   it('follows the llms.txt layout: title, summary, then link sections', () => {
-    const text = llmsTxt({ origin, mcpEnabled: false });
+    const text = llmsTxt({ origin, includeMcp: false });
     expect(text).toMatch(/^# OpenOMB\n\n> .+/);
     expect(text).toMatch(/^## API$/m);
     expect(text).toMatch(/^## Optional$/m);
@@ -13,7 +13,7 @@ describe('llmsTxt', () => {
   });
 
   it('uses absolute links on the given origin', () => {
-    const text = llmsTxt({ origin, mcpEnabled: false });
+    const text = llmsTxt({ origin, includeMcp: false });
     expect(text).toContain(`(${origin}/api/v1/status)`);
     expect(text).toContain(`(${origin}/developers)`);
 
@@ -25,13 +25,13 @@ describe('llmsTxt', () => {
     }
   });
 
-  it('only lists the MCP server when it is enabled', () => {
-    const disabled = llmsTxt({ origin, mcpEnabled: false });
+  it('only lists the MCP server when asked to', () => {
+    const disabled = llmsTxt({ origin, includeMcp: false });
     expect(disabled).not.toContain('## MCP server');
     expect(disabled).not.toContain('/mcp');
     expect(disabled).not.toContain('MCP server rather');
 
-    const enabled = llmsTxt({ origin, mcpEnabled: true });
+    const enabled = llmsTxt({ origin, includeMcp: true });
     expect(enabled).toContain('## MCP server (beta)');
     expect(enabled).toContain(`(${origin}/mcp)`);
     expect(enabled).toContain(`(${origin}/developers#ai-assistants)`);
