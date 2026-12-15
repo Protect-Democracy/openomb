@@ -3,12 +3,13 @@
   import { formatDate } from '$lib/formatters';
   import type { PageData } from './$types';
   import { siteName, supportEmail, sourceDataUrl } from '$config';
+  import { mcpBetaNotice } from '$lib/content/mcp';
 
   // Props
   export let data: PageData;
 
   // Derived
-  $: ({ lastUpdated } = data);
+  $: ({ lastUpdated, mcpEnabled, mcpUrl } = data);
 </script>
 
 <div class="page-container content-container">
@@ -73,6 +74,11 @@
       href="https://github.com/Protect-Democracy/apportionments/tree/main/db/schema"
       >database schema files</a
     >.
+  </p>
+
+  <p>
+    For AI tools, a summary of the API{mcpEnabled ? ' and our MCP server' : ''} is at
+    <a href={resolve('/llms.txt')}>/llms.txt</a>.
   </p>
 
   <h3>General responses</h3>
@@ -350,6 +356,68 @@
       </tr>
     </tbody>
   </table>
+
+  {#if mcpEnabled}
+    <h2 id="ai-assistants">AI assistants (beta)</h2>
+
+    <p>
+      AI assistants such as Claude can use {siteName} data directly through our
+      <a href="https://modelcontextprotocol.io" rel="external noopener noreferrer"
+        >Model Context Protocol</a
+      >
+      (MCP) server. An assistant can search apportionments, look up agencies and accounts, see what changed
+      between iterations, and answer questions from our <a href={resolve('/faq')}>FAQ</a>, linking
+      to {siteName} pages for what it finds.
+    </p>
+
+    <p><strong>{mcpBetaNotice}</strong></p>
+
+    <p>Add this server URL to your assistant:</p>
+
+    <pre>{mcpUrl}</pre>
+
+    <ul>
+      <li>
+        Claude: add it as a
+        <a
+          href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp"
+          rel="external noopener noreferrer">custom connector</a
+        >.
+      </li>
+      <li>
+        Claude Code: <code>claude mcp add --transport http openomb {mcpUrl}</code>
+      </li>
+      <li>
+        ChatGPT: add it as a
+        <a
+          href="https://developers.openai.com/api/docs/guides/developer-mode"
+          rel="external noopener noreferrer">custom MCP server</a
+        >.
+      </li>
+      <li>
+        OpenAI Codex CLI: <code>codex mcp add openomb --url {mcpUrl}</code>
+      </li>
+      <li>
+        Gemini CLI: <code>gemini mcp add --transport http openomb {mcpUrl}</code>
+      </li>
+      <li>Other assistants: any that support remote MCP servers over Streamable HTTP.</li>
+    </ul>
+
+    <p>Then ask questions such as:</p>
+
+    <ul>
+      <li>What is an apportionment?</li>
+      <li>What new accounts have been apportioned since October?</li>
+      <li>How many apportionments did OMB approve for USDA each month in 2025?</li>
+      <li>What changed in this apportionment compared with the previous iteration?</li>
+    </ul>
+
+    <p>
+      The server is anonymous and read-only: it cannot sign you in or manage email subscriptions,
+      which are only available on this website. It is rate limited like the API, and assistants are
+      told to reuse results until the data next changes.
+    </p>
+  {/if}
 </div>
 
 <style>

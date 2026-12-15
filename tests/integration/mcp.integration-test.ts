@@ -156,6 +156,25 @@ test('faq api - finds an FAQ by id', async ({ request }) => {
   expect((await request.get('/api/v1/faq?id=nope')).status()).toBe(404);
 });
 
+test('llms.txt - points AI tools to the API and MCP server', async ({ request }) => {
+  const response = await request.get('/llms.txt');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toMatch(/^text\/plain/);
+
+  // The MCP server is enabled for integration tests
+  const body = await response.text();
+  expect(body).toMatch(/^# OpenOMB$/m);
+  expect(body).toMatch(/^## MCP server \(beta\)$/m);
+  expect(body).toMatch(/\(https?:\/\/[^)]+\/mcp\)/);
+});
+
+test('developers page - shows how to connect an AI assistant', async ({ page }) => {
+  await page.goto('/developers');
+  await expect(page.locator('#ai-assistants')).toBeVisible();
+  await expect(page.locator('main pre').getByText(/\/mcp$/)).toBeVisible();
+  await expect(page.locator('main a[href="/llms.txt"]')).toBeVisible();
+});
+
 // Example questions (see "Example questions" in docs/MCP.md).  These assert
 // shape and links rather than exact values, which change with the test data.
 

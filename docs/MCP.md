@@ -28,12 +28,15 @@ src/lib/server/mcp/schemas.ts      # Shared input schemas (file, agency, bureau,
 src/lib/server/mcp/format.ts       # Trims query results; adds links, the beta notice, and cache keys
 src/lib/server/mcp/tools/*.ts      # One file per tool
 src/lib/content/mcp.ts             # Beta notice and server instructions
+src/lib/content/llms.ts            # /llms.txt content: points AI tools to the API and, when enabled, this server
 src/lib/content/faq.ts             # FAQ content (also used by /faq and /api/v1/faq)
 src/lib/server/data-status.ts      # Data freshness and counts (also used by /api/v1/status)
 src/lib/accounts.ts                # groupTafsByAccount() and findNewAccounts() (also used by the account API routes)
 src/lib/approvals.ts               # monthlyApprovalCounts() (also used by /api/v1/files/counts)
 src/lib/iterations.ts              # Comparing a TAFS with its previous iteration (also used by the file page and /api/v1/files/[fileId]/changes)
 ```
+
+When the flag is on, `/developers` shows an "AI assistants (beta)" section with the server URL and how to connect, and `/llms.txt` lists the server. Both hide it when the flag is off.
 
 ## Tools
 
